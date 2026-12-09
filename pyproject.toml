@@ -5,8 +5,10 @@ description = "Daily drug price history from i-teka.kz: polite scraper, append-o
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "boto3>=1.44.21",
     "httpx>=0.29.0",
     "protego>=0.7.0",
+    "python-dotenv>=1.2.4",
 ]
 
 [build-system]
