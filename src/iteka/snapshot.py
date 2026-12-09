@@ -1,8 +1,10 @@
 """Daily raw snapshot of i-teka category pages.
 
 What it does:
-1. Fetches one seed category page and collects every category link from the
-   site's menu (all `/{city}/drug-categories/{slug}` links).
+1. Starts from one seed category and discovers categories breadth-first: every
+   `/{city}/drug-categories/{slug}` link on a category's page 1 is queued.
+   (The side menu shows only ~44 categories; parents such as
+   "lekarstvennye-preparaty-i-bad" link to ~50 more, some nested deeper.)
 2. For each category: fetches page 1, reads the last page number from the
    pagination, then fetches pages 2..N.
 3. Saves each page as gzipped HTML, unchanged, under
@@ -28,6 +30,7 @@ import gzip
 import json
 import logging
 import re
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -105,16 +108,24 @@ class Snapshot:
         with self.manifest.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
-    def category(self, slug: str, max_pages: int | None) -> None:
+    def category(self, slug: str, max_pages: int | None) -> list[str]:
+        """Save all pages of one category; return category links found on page 1.
+
+        Page 1 doubles as a discovery source: parent categories list their
+        subcategories there, so following those links finds nested categories
+        that the site's side menu never shows (no extra requests needed).
+        """
         first = self.page(slug, 1)
         if first is None:
-            return
+            return []
+        found = category_slugs(first, self.s.city)
         n = last_page(first)
         if max_pages:
             n = min(n, max_pages)
         log.info("category %s: %d page(s)", slug, n)
         for p in range(2, n + 1):
             self.page(slug, p)
+        return found
 
 
 def main() -> None:
@@ -128,19 +139,31 @@ def main() -> None:
 
     with PoliteFetcher(s) as f:
         snap = Snapshot(s, f)
-        seed = snap.page(SEED_CATEGORY, 1) or ""
-        slugs = category_slugs(seed, s.city)
-        if args.max_categories:
-            slugs = slugs[: args.max_categories]
-        log.info("dt=%s: %d categories", snap.dt, len(slugs))
+        # Breadth-first discovery: a queue of categories to visit and a set of
+        # everything already queued, so each category is crawled exactly once
+        # even though every page links to dozens of others.
+        queue = deque([SEED_CATEGORY])
+        seen = {SEED_CATEGORY}
+        done = 0
 
         try:
-            for i, slug in enumerate(slugs, 1):
-                log.info("[%d/%d] %s", i, len(slugs), slug)
+            while queue:
+                if args.max_categories and done >= args.max_categories:
+                    break
+                slug = queue.popleft()
+                done += 1
+                log.info("[%d done, %d queued] %s", done, len(queue), slug)
                 try:
-                    snap.category(slug, args.max_pages)
+                    found = snap.category(slug, args.max_pages)
                 except DisallowedByRobots as e:
                     log.warning("robots.txt disallows %s, skipping", e)
+                    continue
+                for new in found:
+                    if new not in seen:
+                        seen.add(new)
+                        queue.append(new)
+            log.info("categories crawled: %d, discovered: %d", done, len(seen))
+            (snap.day_dir / "categories.txt").write_text("\n".join(sorted(seen)) + "\n")
         except StopScraping as e:
             log.error("STOPPED: %s", e)
             raise SystemExit(2)
