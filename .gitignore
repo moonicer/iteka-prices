@@ -1,0 +1,28 @@
+# Secrets: never commit (S3 keys live in s3.env, copied from the VM)
+s3.env
+.env
+*.env
+
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local data: real data lives in SeaweedFS, not in git
+data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+
+# dbt
+target/
+dbt_packages/
+logs/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
