@@ -1,47 +1,83 @@
 # Recon: i-teka.kz (2026-12-08)
 
-> Write each section in your own words. Bullet notes are fine.
-> Goal: anyone (including future you) can rebuild the scraper from this page.
+Goal: anyone (including future me) can rebuild the scraper from this page.
 
-## 1. Rules (robots.txt)
-- Allowed:
-- Disallowed (relevant to us):
-- Crawl-delay / sitemap:
-- Our policy (delay, User-Agent, schedule):
+## 1. Rules
+
+**Our approach (my words):** we fetch the raw HTML and keep its structure, so
+the data can be re-parsed any time later; we scrape politely with a delay,
+once each night at a fixed time.
+
+robots.txt (checked 2026-12-08):
+- Allowed for us: category pages (incl. `?GlossaryTnfull_page=N`), drug pages,
+  pharmacy pages and the pharmacy list.
+- Disallowed and relevant: search (`?searchstr=`, `?searchid=`, `?keywords=`),
+  `*/drug-lazy-load-blocks/*`, cart and checkout, `/mobile/`, `/site/`.
+- No `Crawl-delay`, no `Sitemap`.
+
+Our policy (enforced in `config.py` / `fetch.py`):
+- One request at a time, 4 s ± 1.5 s between the end of one response and the
+  next request (floor of 2 s is enforced in code).
+- Honest User-Agent with a link to this repo. No proxies, no IP rotation.
+- 403, CAPTCHA, or a long `Retry-After` stop the run. We never work around a block.
+- Runs once per night.
 
 ## 2. URL patterns
+
 | Page | Pattern | Pagination |
 |---|---|---|
-| Category list | | |
-| Category page | | |
-| Drug page | | |
-| Pharmacy list | | |
-| Pharmacy page | | |
+| Category list | links in the menu of any category page | none |
+| Category page | `/{city}/drug-categories/{slug}` | `?GlossaryTnfull_page=N`, last page = highest N in the pagination links (17 for antibiotics) |
+| Drug page | `/{city}/medicaments/{slug}` | pharmacy list: `?page=N` (`<link rel="next">`) |
+| Pharmacy list | `/{city}/spisokaptek` | `?page=N`; Astana: 708 pharmacies, 15 pages |
+| Pharmacy page | `/{city}/apteka/{slug}` | none |
 
-Cities: where the list comes from:
+Cities: JSON inside `citySelector({...})` in `<body x-data>`, fields `id`, `name`,
+`lat` (the URL slug, e.g. `astana`, `almaty`, `aktau`).
 
 ## 3. Where the data lives in the HTML
-### Category page card
-- Selector / block:
-- Fields:
+
+### Category page card (about 30 per page)
+- Block: `x-data="addToCartButton({ drugId: '315845', drugName: '...',
+  drugImage: '...', drugPrice: 204, city: 'astana', msId: '' })"`.
+- Also in the card: link to the drug page, "По рецепту" badge,
+  "В наличии в N аптеках" (pharmacy count), and the button text `~204₸`.
 
 ### Drug page
-- JSON-LD (`AggregateOffer`):
-- "Характеристики":
-- Monthly price summary (min/avg/max/mode):
-- Per-pharmacy offers (`data-apteka-id` blocks):
-- Price history (`chartData` script):
+- JSON-LD `<script type="application/ld+json">` with `@type: Product` and
+  `offers: AggregateOffer { lowPrice, highPrice, offerCount, priceCurrency: KZT }`.
+- "Характеристики": форма выпуска, МНН, количество в упаковке, категория,
+  дозировка, отпуск (по рецепту / без рецепта).
+- Monthly summary ("Цена на ... (декабрь 2026)"): lowest, average, highest, most common.
+- Per-pharmacy offers: one block per pharmacy with `data-apteka-id`, pharmacy
+  link and name, status ("Открыто"), address, and price.
+- Price history: `<script>` with `var chartData = { labels: [...],
+  avgPrices: [...], popularPrices: [...] }`. 12 **weekly** points (about 3 months back).
 
 ## 4. Keys and joins
-- drug key:
-- pharmacy key (verified: same id on drug page and pharmacy page):
-- backup keys (URL slugs):
+- Drug key: `drugId` (from `addToCartButton`). Backup: drug URL slug.
+- Pharmacy key: `data-apteka-id`. Verified to be the same on the drug page and
+  the pharmacy page (Salamat, ул. Нажимеденова 13 = 23799). Backup: pharmacy URL slug.
+- City key: URL slug (`astana`).
 
 ## 5. Gotchas
-- Price formatting (`&thinsp;`, `₸`):
-- Date format in `chartData`:
-- Approximate prices on buttons (`~`, `≈`):
-- Things to never touch (`ITEKA_TOKEN`, cart, search):
+- Prices contain `&thinsp;` (thin space, ` `) as thousands separator and a
+  `₸` sign: strip all whitespace and non-digits before converting.
+- `chartData` dates are `DD-MM-YYYY`: always parse with `%d-%m-%Y`.
+- Button prices are approximate (`~204₸` on cards, `≈ 2 795 тг.` on the drug
+  page = the average, not a specific pharmacy).
+- `chartData` is the site's own weekly aggregate: store it separately
+  (`source = site_chart`), never mix with our daily snapshots.
+- Never use or store `ITEKA_TOKEN`; never touch cart, checkout or search.
+- Server is slow (often 5 to 15 s per page); a full category crawl is about 1 hour.
 
-## 6. Open questions
--
+## 6. First snapshot facts (dt=2026-12-08, Astana)
+- 247 pages, 5,837 cards, **5,789 unique `drugId`s**; only 48 cards repeat
+  across categories. So the parent category `lekarstvennye-preparaty-i-bad`
+  (34 pages) does NOT contain its subcategories: they are separate lists.
+- Every card had a numeric `drugPrice`. Range 10 to 2,800,000 KZT (median
+  4,530); the top values are real oncology drugs and medical devices.
+
+## 7. Open questions
+- Is `drugPrice` on the card always the lowest price (it matched JSON-LD
+  `lowPrice` for one drug)?
