@@ -61,6 +61,27 @@ def category_slugs(html: str, city: str) -> list[str]:
     return sorted(set(re.findall(pattern, html)))
 
 
+FULL_PAGE = 30  # cards on a full category page
+
+
+def card_count(html: str) -> int:
+    return html.count("addToCartButton(")
+
+
+def worth_fetching_last(prev_html: str | None) -> bool:
+    """Should we fetch the last page the pagination lists?
+
+    The site's pagination lists one page too many: on 2026-12-08/09 the last
+    listed page was empty in every multi-page category (134 of 134). Pages in
+    the middle are often short too (the site filters after paging), so "stop
+    at the first short page" would lose thousands of cards. The safe rule:
+    fetch the last page only if the page before it was full (or unknown,
+    because it failed). Skips about 80% of those empty requests, loses no
+    cards in the saved days.
+    """
+    return prev_html is None or card_count(prev_html) >= FULL_PAGE
+
+
 def last_page(html: str) -> int:
     pages = [int(n) for n in re.findall(rf"{PAGE_PARAM}=(\d+)", html)]
     return max(pages, default=1)
@@ -134,12 +155,16 @@ class Snapshot:
         if first is None:
             return []
         found = category_slugs(first, self.s.city)
-        n = last_page(first)
-        if max_pages:
-            n = min(n, max_pages)
+        listed = last_page(first)
+        n = min(listed, max_pages) if max_pages else listed
         log.info("category %s: %d page(s)", slug, n)
+        prev = first
         for p in range(2, n + 1):
-            self.page(slug, p)
+            if p == listed and not worth_fetching_last(prev):
+                log.info("category %s: skipping listed last page %d "
+                         "(page %d was not full)", slug, p, p - 1)
+                break
+            prev = self.page(slug, p)
         return found
 
 
