@@ -1,0 +1,24 @@
+# What to run. Started by iteka-nightly.timer, not at boot (no [Install]).
+# Install: sudo cp deploy/systemd/iteka-nightly.* /etc/systemd/system/
+#          sudo systemctl daemon-reload
+#          sudo systemctl enable --now iteka-nightly.timer
+# Logs:    journalctl -u iteka-nightly -n 100
+
+[Unit]
+Description=iteka-prices nightly crawl and upload to S3
+Wants=network-online.target
+After=network-online.target seaweedfs-s3.service
+
+[Service]
+# oneshot: the job runs and exits. systemd waits for it to finish and judges
+# success by its exit code (the default "simple" would call it started at once).
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/iteka-prices
+Environment=HOME=/home/ubuntu
+ExecStart=/home/ubuntu/iteka-prices/scripts/nightly.sh
+# A full crawl takes a few hours; kill a stuck run before the next night.
+TimeoutStartSec=20h
+# Be a quiet neighbour to SeaweedFS on the same VM.
+Nice=10

@@ -1,0 +1,15 @@
+# When to run iteka-nightly.service (same name, so no Unit= line is needed).
+
+[Unit]
+Description=Run the iteka-prices crawl every night at 03:00 Kazakhstan time
+
+[Timer]
+# The VM clock is UTC; the time zone suffix makes this 03:00 in Kazakhstan.
+OnCalendar=*-*-* 03:00:00 Asia/Almaty
+# Spread the start a little so we don't hit the site at the same second daily.
+RandomizedDelaySec=20min
+# If the VM was off at 03:00, run as soon as it is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
