@@ -5,9 +5,13 @@ description = "Daily drug price history from i-teka.kz: polite scraper, append-o
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "beautifulsoup4>=4.15.0",
     "boto3>=1.44.21",
+    "duckdb>=2.0.1",
     "httpx>=0.29.0",
+    "lxml>=6.2.1",
     "protego>=0.7.0",
+    "pyarrow>=26.0.1",
     "python-dotenv>=1.2.4",
 ]
 

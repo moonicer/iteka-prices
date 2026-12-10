@@ -8,7 +8,7 @@ Why S3 instead of just a folder:
 
 Secrets: keys are read from s3.env (gitignored), never from code or CLI args.
 
-Run:  uv run python -m iteka.storage upload [--dt YYYY-MM-DD]
+Run:  uv run python -m iteka.storage upload [--dt YYYY-MM-DD] [--layer silver/cards]
       uv run python -m iteka.storage selftest
 """
 
@@ -62,9 +62,13 @@ def remote_size(client, bucket: str, key: str) -> int | None:
         raise
 
 
-def upload_dir(local_dir: Path, data_dir: Path) -> tuple[int, int]:
+def upload_dir(local_dir: Path, data_dir: Path, force: bool = False) -> tuple[int, int]:
     """Upload every file under local_dir. Skips objects that already exist with
-    the same size, so re-running is cheap (idempotent)."""
+    the same size, so re-running is cheap (idempotent).
+
+    force=True uploads everything: for rebuilt files (silver Parquet), where a
+    new parser version can change the content without changing the size.
+    """
     client, bucket = client_and_bucket()
     uploaded = skipped = 0
     for path in sorted(p for p in local_dir.rglob("*") if p.is_file()):
@@ -73,7 +77,7 @@ def upload_dir(local_dir: Path, data_dir: Path) -> tuple[int, int]:
         key = key_for(path, data_dir)
         size = path.stat().st_size
         # manifest.jsonl grows during a run, so size differs -> re-upload. Good.
-        if remote_size(client, bucket, key) == size:
+        if not force and remote_size(client, bucket, key) == size:
             skipped += 1
             continue
         client.upload_file(str(path), bucket, key)
@@ -97,6 +101,8 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     up = sub.add_parser("upload")
     up.add_argument("--dt", help="only this day (YYYY-MM-DD); default: all days")
+    up.add_argument("--layer", default="raw",
+                    help="folder under data/: raw, silver/cards, ... (default: raw)")
     sub.add_parser("selftest")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -106,8 +112,9 @@ def main() -> None:
         return
 
     s = load_settings()
-    local = s.data_dir / "raw" / (f"dt={args.dt}" if args.dt else "")
-    uploaded, skipped = upload_dir(local, s.data_dir)
+    local = s.data_dir / args.layer / (f"dt={args.dt}" if args.dt else "")
+    # Raw files never change once written; anything else is rebuilt: overwrite.
+    uploaded, skipped = upload_dir(local, s.data_dir, force=args.layer != "raw")
     log.info("uploaded=%d skipped=%d from %s", uploaded, skipped, local)
 
 
