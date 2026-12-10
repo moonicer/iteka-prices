@@ -62,22 +62,24 @@ def category_slugs(html: str, city: str) -> list[str]:
 
 
 FULL_PAGE = 30  # cards on a full category page
+# The <div> of one drug card. Count these, not "addToCartButton(": cards of
+# drugs that are only "На заказ" (on order) have no cart button and no price.
+CARD_MARKER = "rounded-16 bg-dark-5 p-12"
 
 
 def card_count(html: str) -> int:
-    return html.count("addToCartButton(")
+    return html.count(CARD_MARKER)
 
 
 def worth_fetching_last(prev_html: str | None) -> bool:
     """Should we fetch the last page the pagination lists?
 
     The site's pagination lists one page too many: on 2026-12-08/09 the last
-    listed page was empty in every multi-page category (134 of 134). Pages in
-    the middle are often short too (the site filters after paging), so "stop
-    at the first short page" would lose thousands of cards. The safe rule:
-    fetch the last page only if the page before it was full (or unknown,
-    because it failed). Skips about 80% of those empty requests, loses no
-    cards in the saved days.
+    listed page was empty in every multi-page category (134 of 134). Every
+    other page holds exactly 30 cards, except the real last one. So: fetch the
+    listed last page only if the page before it was full (or unknown, because
+    it failed). Skips about 70% of those empty requests and loses no cards in
+    the saved days.
     """
     return prev_html is None or card_count(prev_html) >= FULL_PAGE
 

@@ -16,10 +16,16 @@ def test_last_page_defaults_to_1_without_pagination():
     assert last_page("<html>no pager here</html>") == 1
 
 
-def fake_page(cards: int, last: int = 4) -> str:
-    """A category page with `cards` cards and pagination listing 1..last."""
+CARD = '<div class="rounded-16 bg-dark-5 p-12">{}</div>'
+WITH_PRICE = CARD.format("addToCartButton({drugId: '1', drugPrice: 100})")
+ON_ORDER = CARD.format("На заказ")  # no cart button, no price
+
+
+def fake_page(cards: int, last: int = 4, on_order: int = 0) -> str:
+    """A category page with `cards` cards (of which `on_order` have no price)
+    and pagination listing 1..last."""
     pager = " ".join(f'<a href="?GlossaryTnfull_page={n}">{n}</a>' for n in range(2, last + 1))
-    return pager + " addToCartButton(" * cards
+    return pager + WITH_PRICE * (cards - on_order) + ON_ORDER * on_order
 
 
 class FakeFetcher:
@@ -57,9 +63,11 @@ def test_skips_listed_last_page_after_a_short_page(tmp_path):
     assert crawl_one(tmp_path, pages) == [1, 2, 3]
 
 
-def test_short_page_in_the_middle_does_not_stop_the_crawl(tmp_path):
-    # Middle pages are often short (27, 28, 29 cards); only the LAST is judged.
-    pages = {1: fake_page(27), 2: fake_page(29), 3: fake_page(30), 4: fake_page(12)}
+def test_on_order_cards_count_as_cards(tmp_path):
+    # Page 3 is full (30 cards) but 3 are "На заказ" without a price button.
+    # Counting price buttons would call it short and skip a real page 4.
+    pages = {1: fake_page(30), 2: fake_page(30), 3: fake_page(30, on_order=3),
+             4: fake_page(12)}
     assert crawl_one(tmp_path, pages) == [1, 2, 3, 4]
 
 
