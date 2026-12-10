@@ -16,6 +16,10 @@ Design choices (why):
   saved days instead of re-scraping, and we never lose a day of history.
 - `dt=` folders (Hive-style partitions) let DuckDB/dbt read one day or all days
   with a glob, and make each day's data append-only and independent.
+- One broken page (5xx/timeouts after retries) is skipped, not fatal: it is
+  noted, retried once after a pause at the end, and listed in failed.jsonl.
+  Only signs of being blocked (403, 429, CAPTCHA, many errors in a row) stop
+  the run.
 - Resumable: pages already on disk are skipped, so a crashed run can be
   restarted without re-fetching (less load on the site, less time).
 - Categories overlap (parents like "lekarstvennye-preparaty-i-bad" contain
@@ -30,12 +34,13 @@ import gzip
 import json
 import logging
 import re
+import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from iteka.config import Settings, load_settings
-from iteka.fetch import DisallowedByRobots, PoliteFetcher, StopScraping
+from iteka.fetch import DisallowedByRobots, PageFailed, PoliteFetcher, StopScraping
 
 log = logging.getLogger("iteka.snapshot")
 
@@ -45,6 +50,10 @@ KZ_TZ = timezone(timedelta(hours=5))
 
 SEED_CATEGORY = "antibakterialjnye-preparaty-i-antibiotiki"
 PAGE_PARAM = "GlossaryTnfull_page"
+
+# Before retrying pages that failed, wait this long: an overloaded server
+# usually recovers within minutes, and we don't want to hit it while it's down.
+RETRY_PAUSE_S = 600
 
 
 def category_slugs(html: str, city: str) -> list[str]:
@@ -71,6 +80,7 @@ class Snapshot:
         self.day_dir.mkdir(parents=True, exist_ok=True)
         self.manifest = self.day_dir / "manifest.jsonl"
         self.saved = self.skipped = 0
+        self.failed: list[tuple[str, int, str]] = []  # (slug, page, reason)
 
     def _path(self, slug: str, page: int) -> Path:
         return self.day_dir / f"category={slug}" / f"page={page:03d}.html.gz"
@@ -83,7 +93,12 @@ class Snapshot:
             return gzip.decompress(path.read_bytes()).decode("utf-8")
 
         url = category_url(self.s.city, slug, page)
-        html = self.f.get(url)
+        try:
+            html = self.f.get(url)
+        except PageFailed as e:
+            log.warning("skipping page: %s", e)
+            self.failed.append((slug, page, str(e)))
+            return None
         if html is None:  # 404
             log.warning("404 %s", url)
             return None
@@ -128,10 +143,53 @@ class Snapshot:
         return found
 
 
+def crawl(snap: Snapshot, queue: deque, seen: set, done: int, args) -> int:
+    """Breadth-first: visit queued categories, queue newly found ones.
+
+    A queue of categories to visit plus a set of everything already queued,
+    so each category is crawled once even though every page links to dozens.
+    Returns the updated count of categories done.
+    """
+    while queue:
+        if args.max_categories and done >= args.max_categories:
+            break
+        slug = queue.popleft()
+        done += 1
+        log.info("[%d done, %d queued] %s", done, len(queue), slug)
+        try:
+            found = snap.category(slug, args.max_pages)
+        except DisallowedByRobots as e:
+            log.warning("robots.txt disallows %s, skipping", e)
+            continue
+        for new in found:
+            if new not in seen:
+                seen.add(new)
+                queue.append(new)
+    return done
+
+
+def retry_failed(snap: Snapshot, seen: set, done: int, args) -> int:
+    """Second chance for pages that failed in the first pass."""
+    todo, snap.failed = snap.failed, []
+    log.info("retrying %d failed page(s) in %ds", len(todo), args.retry_pause)
+    time.sleep(args.retry_pause)
+    queue: deque = deque()
+    for slug, page, _ in todo:
+        if page == 1:
+            # Page 1 also tells us page count and subcategories: redo the
+            # whole category (its other pages are on disk, so they're skipped).
+            queue.append(slug)
+        else:
+            snap.page(slug, page)
+    return crawl(snap, queue, seen, done, args)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--max-categories", type=int, help="limit for test runs")
     ap.add_argument("--max-pages", type=int, help="limit pages per category")
+    ap.add_argument("--retry-pause", type=int, default=RETRY_PAUSE_S,
+                    help="seconds to wait before retrying failed pages")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -139,36 +197,29 @@ def main() -> None:
 
     with PoliteFetcher(s) as f:
         snap = Snapshot(s, f)
-        # Breadth-first discovery: a queue of categories to visit and a set of
-        # everything already queued, so each category is crawled exactly once
-        # even though every page links to dozens of others.
         queue = deque([SEED_CATEGORY])
         seen = {SEED_CATEGORY}
-        done = 0
-
         try:
-            while queue:
-                if args.max_categories and done >= args.max_categories:
-                    break
-                slug = queue.popleft()
-                done += 1
-                log.info("[%d done, %d queued] %s", done, len(queue), slug)
-                try:
-                    found = snap.category(slug, args.max_pages)
-                except DisallowedByRobots as e:
-                    log.warning("robots.txt disallows %s, skipping", e)
-                    continue
-                for new in found:
-                    if new not in seen:
-                        seen.add(new)
-                        queue.append(new)
+            done = crawl(snap, queue, seen, 0, args)
+            if snap.failed:
+                done = retry_failed(snap, seen, done, args)
             log.info("categories crawled: %d, discovered: %d", done, len(seen))
             (snap.day_dir / "categories.txt").write_text("\n".join(sorted(seen)) + "\n")
         except StopScraping as e:
             log.error("STOPPED: %s", e)
             raise SystemExit(2)
         finally:
-            log.info("done: saved=%d skipped=%d -> %s", snap.saved, snap.skipped, snap.day_dir)
+            log.info("done: saved=%d skipped=%d failed=%d -> %s",
+                     snap.saved, snap.skipped, len(snap.failed), snap.day_dir)
+            # Pages still missing after the retry; overwritten each run, so it
+            # always shows the current state. A rerun fetches just these.
+            with (snap.day_dir / "failed.jsonl").open("w", encoding="utf-8") as fh:
+                for slug, page, reason in snap.failed:
+                    row = {"category": slug, "page": page, "reason": reason}
+                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    if snap.failed:
+        raise SystemExit(1)  # finished, but with gaps: let the nightly job warn
 
 
 if __name__ == "__main__":

@@ -37,6 +37,13 @@ class StopScraping(Exception):
     """The site signalled we should stop (block, CAPTCHA, too many errors)."""
 
 
+class PageFailed(Exception):
+    """One page kept failing (5xx/timeouts) after all retries.
+
+    The site itself is fine; the caller should skip this page and go on.
+    """
+
+
 class DisallowedByRobots(Exception):
     """robots.txt forbids this URL; the caller must skip it."""
 
@@ -90,8 +97,8 @@ class PoliteFetcher:
     def get(self, path_or_url: str) -> str | None:
         """Fetch a page politely. Returns HTML, or None for 404.
 
-        Raises DisallowedByRobots for forbidden URLs and StopScraping when the
-        run must end.
+        Raises DisallowedByRobots for forbidden URLs, PageFailed when this one
+        page keeps failing, and StopScraping when the whole run must end.
         """
         url = urljoin(self.s.base_url, path_or_url)
         if not self.allowed(url):
@@ -132,7 +139,7 @@ class PoliteFetcher:
             # Anything else (3xx loops, 4xx we don't expect): don't guess.
             raise StopScraping(f"unexpected status {code} at {url}")
 
-        raise StopScraping(f"gave up on {url} after {self.s.max_retries + 1} attempts")
+        raise PageFailed(f"gave up on {url} after {self.s.max_retries + 1} attempts")
 
     def _fail(self, url: str) -> None:
         self._consecutive_errors += 1
