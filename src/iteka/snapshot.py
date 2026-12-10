@@ -109,18 +109,25 @@ class Snapshot:
         return self.day_dir / f"category={slug}" / f"page={page:03d}.html.gz"
 
     def page(self, slug: str, page: int) -> str | None:
-        """Return the page's HTML, from disk if saved today, else from the site."""
-        path = self._path(slug, page)
+        """Return a category page's HTML, from disk if saved today, else from the site."""
+        url = category_url(self.s.city, slug, page)
+        return self.fetch_to(url, self._path(slug, page), {"category": slug, "page": page})
+
+    def fetch_to(self, url: str, path: Path, meta: dict) -> str | None:
+        """Fetch one URL and save it gzipped at `path`, unchanged; log it in the
+        manifest with `meta`. Shared by every crawler, so all raw pages are
+        saved, skipped and recorded the same way. Returns None on 404 or when
+        the page kept failing (it is then listed in self.failed)."""
         if path.exists():
             self.skipped += 1
             return gzip.decompress(path.read_bytes()).decode("utf-8")
 
-        url = category_url(self.s.city, slug, page)
         try:
             html = self.f.get(url)
         except PageFailed as e:
             log.warning("skipping page: %s", e)
-            self.failed.append((slug, page, str(e)))
+            label = meta.get("category") or meta.get("source", "?")
+            self.failed.append((label, meta.get("page", 0), str(e)))
             return None
         if html is None:  # 404
             log.warning("404 %s", url)
@@ -130,16 +137,15 @@ class Snapshot:
         tmp = path.with_suffix(".tmp")  # write-then-rename: no half-written files
         tmp.write_bytes(gzip.compress(html.encode("utf-8")))
         tmp.replace(path)
-        self._log_manifest(url, path, slug, page, len(html))
+        self._log_manifest(url, path, meta, len(html))
         self.saved += 1
         return html
 
-    def _log_manifest(self, url: str, path: Path, slug: str, page: int, n: int) -> None:
+    def _log_manifest(self, url: str, path: Path, meta: dict, n: int) -> None:
         row = {
             "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "url": self.s.base_url + url,
-            "category": slug,
-            "page": page,
+            **meta,
             "chars": n,
             "path": path.relative_to(self.s.data_dir).as_posix(),
         }

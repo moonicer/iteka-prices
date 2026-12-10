@@ -26,6 +26,16 @@ echo "nightly: dt=$DT, commit $(git rev-parse --short HEAD)"
 crawl=$?
 echo "nightly: crawl exit code $crawl"
 
+# Pharmacy directory: weekly (Mondays, KZ time), or now if we have none yet.
+# After the price crawl, never in parallel: one request at a time to the site.
+# Its exit code is only logged: a missing directory week must not mark the
+# night's price data as failed. Skipped if the crawl was stopped (exit 2).
+if [ "$crawl" -ne 2 ] && { [ "$(TZ=Asia/Almaty date +%u)" = 1 ] ||
+        ! compgen -G "data/raw/dt=*/city=*/pharmacies" >/dev/null; }; then
+    "$UV" run --no-dev python -m iteka.pharmacies
+    echo "nightly: pharmacies exit code $?"
+fi
+
 # Upload whatever was saved, even after a stop (exit 2): those pages are real.
 if [ -d "data/raw/dt=$DT" ]; then
     "$UV" run --no-dev python -m iteka.storage upload --dt "$DT"
