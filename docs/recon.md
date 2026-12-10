@@ -78,6 +78,21 @@ Cities: JSON inside `citySelector({...})` in `<body x-data>`, fields `id`, `name
 - Every card had a numeric `drugPrice`. Range 10 to 2,800,000 KZT (median
   4,530); the top values are real oncology drugs and medical devices.
 
-## 7. Open questions
-- Is `drugPrice` on the card always the lowest price (it matched JSON-LD
-  `lowPrice` for one drug)?
+## 7. Drug page facts (2026-12-10, one page: ceftriaxone 1 g, drugId 4516)
+- **The card price is not always the lowest price.** Card `drugPrice` 140,
+  JSON-LD `lowPrice` 156 (`highPrice` 9550, `offerCount` 243). Treat the card
+  price as the site's own approximate figure, not "the cheapest pharmacy".
+- Pharmacy list: **20 pharmacies per page**, so 243 offers = 13 pages
+  (`?page=2..13`, also `<link rel="next">`).
+- A real photo URL is in the plain HTML
+  (`assets.i-teka.kz/uploads/glossary/<hash>.png`), while every category card
+  shows the placeholder `default_drugs.svg`.
+- About 500 KB of HTML per page (about 60 KB gzipped).
+- Cost from the 2026-12-09 cards: 16,598 page 1s, or 45,523 pages for every
+  pharmacy of every drug. Median drug: 5 pharmacies; 1,133 drugs are in more
+  than 200.
+
+## 8. Open questions
+- How the card `drugPrice` is computed (average, a default pharmacy, or
+  stale?). Compare cards with JSON-LD across many drugs once drug pages are
+  collected.
