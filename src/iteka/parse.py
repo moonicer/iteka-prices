@@ -11,9 +11,10 @@ Why it is built this way:
 - PARSER_VERSION is stored on every row. When the parser changes, bump it and
   re-parse old days from raw: silver can always be rebuilt from bronze.
 
-The CLI that walks a day's pages and writes Parquet comes in the next step.
+silver.py walks a day's pages with this parser and writes the Parquet file.
 """
 
+import re
 from dataclasses import dataclass
 
 from bs4 import BeautifulSoup, Tag
@@ -53,24 +54,39 @@ def parse_category_page(html: str) -> list[Card]:
     ]
 
 
+def _squash(text: str) -> str:
+    """Collapse runs of spaces and newlines into single spaces."""
+    return " ".join(text.split())
+
+
 def parse_card(card: Tag, position: int) -> Card:
     """Extract one Card from one card <div>.
 
-    YOU write this. Run `uv run pytest tests/test_parse.py -x` after each
-    field and make the tests pass one by one. Hints:
-    - The addToCartButton block lives in an attribute:
-      `card.select_one("[x-data*=addToCartButton]")["x-data"]` gives you the
-      text; then `re.search(r"drugId:\\s*'(\\d+)'", text)`.
-    - About 1 card in 50 is "На заказ" (on order) and has NO addToCartButton:
-      select_one returns None. Then drug_id and price_kzt are None and
-      on_order is True. Everything else is still on the card.
-    - image_url: the `src` of the card's <img> (on-order cards have no
-      drugImage, but every card has an <img>).
-    - The drug link: `card.select_one("a[href*='/medicaments/']")`. The slug
-      is the last part of its href. The name is the text of the link inside
-      `div.font-bold` (the image link has no text).
-    - Names contain double spaces and newlines: `" ".join(text.split())`.
-    - The pharmacy count: look for a regex on the card's text, and note that
-      "аптеке" (1) and "аптеках" (many) are different words.
+    Fails loudly (AttributeError/TypeError) if the link, image or pharmacy
+    count is missing: those are on every card, so a miss means the site's
+    layout changed and the night's silver build should stop, not write junk.
     """
-    raise NotImplementedError("parse_card: your turn")
+    # "На заказ" cards have no cart button: no id, no price.
+    button = card.select_one("[x-data*=addToCartButton]")
+    js = button["x-data"] if button else ""
+    drug_id = re.search(r"drugId:\s*'(\d+)'", js)
+    price = re.search(r"drugPrice:\s*([\d.]+)", js)
+
+    # The image link also points at /medicaments/ but has no text, so take
+    # the one inside the bold title block.
+    link = card.select_one("div.font-bold a[href*='/medicaments/']")
+    text = _squash(card.get_text(" "))
+    # "в 1 аптеке" / "в 178 аптеках": the common stem "аптек" matches both.
+    count = re.search(r"в (\d+) аптек", text)
+
+    return Card(
+        position=position,
+        drug_id=drug_id.group(1) if drug_id else None,
+        slug=link["href"].rstrip("/").split("/")[-1],
+        name=_squash(link.get_text()),
+        price_kzt=int(float(price.group(1))) if price else None,
+        on_order=button is None,
+        is_rx="По рецепту" in text,
+        pharmacy_count=int(count.group(1)),
+        image_url=card.select_one("img")["src"],
+    )
