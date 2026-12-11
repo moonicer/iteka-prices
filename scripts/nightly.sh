@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Nightly job: crawl tonight's cities one after another, upload after each.
+# Nightly job: crawl tonight's cities one after another; after each, upload
+# the raw pages, build its silver cards.parquet and upload that too.
 #
 # Run by systemd (iteka-nightly.service) on the data VM. Logs go to journald:
 #   journalctl -u iteka-nightly -n 100
@@ -61,6 +62,21 @@ for city in $CITIES; do
         upload=$?
         echo "nightly: $city upload exit code $upload"
         [ "$upload" -ne 0 ] && exit "$upload"
+    fi
+
+    # Silver: parse this city's pages into cards.parquet and upload it.
+    # Runs after the raw upload, so a parser crash never costs raw data; a
+    # crash marks the night as 1 (red in systemctl) because it usually means
+    # the site's layout changed. Silver is rebuilt from raw, so it is always
+    # overwritten, in S3 too.
+    if compgen -G "data/raw/dt=$DT/city=$city/category=*" >/dev/null; then
+        if py iteka.silver --dt "$DT"; then
+            py iteka.storage upload --dt "$DT" --layer silver/cards
+            echo "nightly: $city silver upload exit code $?"
+        else
+            echo "nightly: $city silver build FAILED, raw is safe in S3"
+            [ "$worst" -lt 1 ] && worst=1
+        fi
     fi
 
     if [ "$crawl" -eq 2 ]; then
