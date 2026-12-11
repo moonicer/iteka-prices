@@ -13,6 +13,11 @@ parts written by hand to learn them; the rest is scaffolding.
 - **S3 upload** (`storage.py`) to SeaweedFS on the data VM.
 - **Nightly run** (`scripts/nightly.sh`, `deploy/systemd/`): 03:00 Kazakhstan
   time on the VM, crawl then upload. Collecting since 2026-12-08.
+- **Cities** (`cities.py`): Astana every night; the other 24 cities once a
+  week each, from 2026-12-12. All 25 nightly would take about 60 hours.
+- **Pharmacy directory** (`pharmacies.py`): raw pages weekly per city.
+- **Silver writer** (`silver.py`): a day of category pages to `cards.parquet`;
+  waits for `parse_card`.
 
 ## Next
 
