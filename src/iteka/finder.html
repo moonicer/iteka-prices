@@ -23,7 +23,7 @@ li a{color:var(--ink);font-weight:600;text-decoration:none}li a:hover{text-decor
 <div><label for="r">Going 1 km farther must save me at least <b id="rv"></b></label><input id="r" type="range" min="0" max="500" step="25" value="100"></div>
 <div><label for="e">A second stop must save me at least <b id="ev"></b></label><input id="e" type="range" min="0" max="2000" step="100" value="300"></div>
 <button id="loc" type="button">Use my location</button></div>
-<details id="road"><summary>Use real roads (2GIS)</summary><div class="bar">
+<details id="road" open><summary>Use real roads (2GIS)</summary><div class="bar">
 <div><label for="k">Your 2GIS key (stays in this browser)</label><input id="k" type="password" autocomplete="off" spellcheck="false"></div>
 <div><label for="h">Travel</label><select id="h"><option value="driving">By car, with traffic</option><option value="walking">On foot</option></select></div>
 <button id="go" type="button">Use roads</button></div><p id="rs" class="note" role="status"></p></details>
