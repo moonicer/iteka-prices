@@ -70,10 +70,23 @@ if [ "$manual" -eq 0 ]; then
     attempt=$(( $(cat "$ATTEMPTS" 2>/dev/null || echo 0) + 1 ))
     if [ "$attempt" -gt "$MAX_ATTEMPTS" ]; then
         echo "nightly: dt=$DT still unfinished after $MAX_ATTEMPTS attempts, giving up"
+        echo 1 > "$DONE"
+        py iteka.notify night --dt "$DT" --code 1 --attempt "$MAX_ATTEMPTS"
         exit 1
     fi
     echo "$attempt" > "$ATTEMPTS"
     echo "nightly: attempt $attempt of $MAX_ATTEMPTS"
+
+    # Telegram summary, however this script ends. An unfinished night is
+    # reported once, not after each of its retries.
+    report() {
+        if [ -e "$DONE" ]; then
+            py iteka.notify night --dt "$DT" --code "$(cat "$DONE")" --attempt "$attempt"
+        elif [ "$attempt" -eq 1 ]; then
+            py iteka.notify night --dt "$DT"
+        fi
+    }
+    trap report EXIT
 fi
 
 CITIES="${CITIES:-$(py iteka.cities --dt "$DT")}"

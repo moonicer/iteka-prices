@@ -1,0 +1,170 @@
+"""Telegram alerts: how the night went, and a warning when there was no night.
+
+Two senders, because a machine that is off cannot say so:
+1. The VM sends a summary after every nightly run (`night`) and writes the date
+   into the bot's public "short description", as a heartbeat.
+2. GitHub Actions (.github/workflows/heartbeat.yml) reads that heartbeat once a
+   day (`check`) and sends a warning if today's run has not finished. It runs
+   outside the VM, and cannot reach the VM: the bot is the meeting point.
+
+An alert problem never fails the crawl: `night` logs the error and exits 0.
+
+The bot token is a password. It lives in telegram.env (gitignored, like s3.env)
+and in GitHub secrets. It is part of every Telegram URL, so URLs must not be
+logged: httpx's own request log is switched off and errors name only the type.
+
+Run:  uv run python -m iteka.notify setup    (once: asks for the token)
+      uv run python -m iteka.notify test
+"""
+
+import argparse
+import getpass
+import json
+import logging
+import os
+import re
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+from dotenv import load_dotenv
+
+log = logging.getLogger("iteka.notify")
+
+ENV_FILE = Path("telegram.env")
+KZ_TZ = timezone(timedelta(hours=5))
+HEARTBEAT = re.compile(r"Last finished run: (\d{4}-\d\d-\d\d)")
+RESULT = {0: "✅ finished", 1: "⚠️ finished with problems", 2: "⛔ stopped: the site blocked us or kept failing"}
+
+
+class TelegramError(Exception):
+    """Safe to log: never contains the token."""
+
+
+def call(token: str, method: str, transport: httpx.BaseTransport | None = None, **params):
+    """One Bot API call. Returns the `result` field."""
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs full URLs
+    try:
+        with httpx.Client(timeout=60, transport=transport) as client:
+            reply = client.post(f"https://api.telegram.org/bot{token}/{method}", json=params)
+        data = reply.json()
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
+        # `from None`: the original error text can contain the URL.
+        raise TelegramError(f"{method}: {type(e).__name__}") from None
+    if not data.get("ok"):
+        raise TelegramError(f"{method}: {data.get('description', 'unknown error')}")
+    return data["result"]
+
+
+def credentials() -> tuple[str, str] | None:
+    load_dotenv(ENV_FILE)
+    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    return (token, chat) if token and chat else None
+
+
+def night_text(data_dir: Path, dt: str, code: int | None, attempt: int) -> str:
+    """The message after a run. code=None: not finished, will be retried."""
+    head = RESULT.get(code, "⚠️ finished with problems") if code is not None else (
+        "🔁 not finished, trying again in about an hour")
+    lines = [f"iteka {dt}: {head}"]
+    for day in sorted((data_dir / "raw" / f"dt={dt}").glob("city=*")):
+        city = day.name.removeprefix("city=")
+        record = day / "crawl.json"
+        if not record.exists():
+            lines.append(f"• {city}: not complete")
+            continue
+        r = json.loads(record.read_text(encoding="utf-8"))
+        span = datetime.fromisoformat(r["finished_at"]) - datetime.fromisoformat(r["started_at"])
+        failed = f", {r['failed']} failed" if r["failed"] else ""
+        lines.append(f"• {city}: {r['pages']} pages{failed}, {span.total_seconds() / 60:.0f} min")
+    if len(lines) == 1:
+        lines.append("No pages saved.")
+    if attempt > 1:
+        lines.append(f"Took {attempt} attempts (crash, reboot or failed upload).")
+    yesterday = (date.fromisoformat(dt) - timedelta(days=1)).isoformat()
+    if not (data_dir / "state" / f"nightly-{yesterday}.done").exists():
+        lines.append(f"The run of {yesterday} never finished.")
+    return "\n".join(lines)
+
+
+def check_text(description: str, today: date) -> str | None:
+    """The warning to send, or None if today's run finished (or none ever did)."""
+    found = HEARTBEAT.search(description)
+    if not found or date.fromisoformat(found[1]) >= today:
+        return None
+    return (f"🔴 iteka {today}: no finished run yet today. Last one: {found[1]}.\n"
+            "The VM may be off, or the run is very late.")
+
+
+def setup() -> None:
+    """Ask for the token, find the chat, save both, send a test message."""
+    token = getpass.getpass("Bot token from @BotFather (hidden while you paste): ").strip()
+    if not re.fullmatch(r"\d+:[\w-]+", token):
+        raise SystemExit("That does not look like a bot token (123456:ABC...).")
+    bot = call(token, "getMe")["username"]
+    print(f"Now open https://t.me/{bot} and press Start. Waiting up to 3 minutes...")
+    chat, offset, deadline = None, 0, time.monotonic() + 180
+    while chat is None and time.monotonic() < deadline:
+        for update in call(token, "getUpdates", timeout=20, offset=offset):
+            offset = update["update_id"] + 1
+            who = update.get("message", {}).get("chat", {})
+            # Anyone can write to a bot, so ask before sending them reports.
+            if who.get("type") == "private" and input(
+                f"Send alerts to {who.get('first_name', '?')} (@{who.get('username', '-')})? [y/n] "
+            ).strip().lower() == "y":
+                chat = str(who["id"])
+                break
+    if chat is None:
+        raise SystemExit("No message arrived. Run setup again.")
+    ENV_FILE.touch(mode=0o600)
+    ENV_FILE.chmod(0o600)  # readable only by you
+    ENV_FILE.write_text(f"TELEGRAM_BOT_TOKEN={token}\nTELEGRAM_CHAT_ID={chat}\n", encoding="utf-8")
+    call(token, "sendMessage", chat_id=chat, text="iteka alerts are set up 👋")
+    print(f"Saved to {ENV_FILE}. Test message sent. Your chat id is {chat}.")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("setup", help="connect a bot (once)")
+    sub.add_parser("test", help="send a test message")
+    sub.add_parser("check", help="warn if today's run has not finished")
+    night = sub.add_parser("night", help="report one nightly run")
+    night.add_argument("--dt", required=True)
+    night.add_argument("--code", type=int, help="exit code; leave out if unfinished")
+    night.add_argument("--attempt", type=int, default=1)
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    try:
+        if args.cmd == "setup":
+            return setup()
+        creds = credentials()
+        if creds is None:
+            log.warning("Telegram is not set up, no message sent")
+            return
+        token, chat = creds
+        if args.cmd == "test":
+            call(token, "sendMessage", chat_id=chat, text="iteka: test message")
+        elif args.cmd == "check":
+            description = call(token, "getMyShortDescription")["short_description"]
+            text = check_text(description, datetime.now(KZ_TZ).date())
+            log.info("heartbeat: %s", description or "none yet")
+            if text:
+                call(token, "sendMessage", chat_id=chat, text=text)
+        elif args.cmd == "night":
+            data_dir = Path(os.environ.get("ITEKA_DATA_DIR", "data"))
+            if args.code is not None:  # first: the more important of the two
+                call(token, "setMyShortDescription",
+                     short_description=f"Last finished run: {args.dt} (exit code {args.code})")
+            call(token, "sendMessage", chat_id=chat,
+                 text=night_text(data_dir, args.dt, args.code, args.attempt))
+    except TelegramError as e:
+        log.error("Telegram: %s", e)
+        if args.cmd != "night":  # a lost message must not fail the crawl
+            raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

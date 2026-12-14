@@ -1,0 +1,29 @@
+# Dead man's switch: warns on Telegram if the VM has not finished today's crawl.
+# Runs on GitHub because a VM that is off cannot send a message.
+# Needs two repository secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+# GitHub pauses schedules in public repos after 60 days without a commit.
+name: heartbeat
+
+on:
+  schedule:
+    - cron: "0 13 * * *" # 18:00 in Kazakhstan (GitHub may start it late)
+  workflow_dispatch: # the "Run workflow" button, for testing
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q httpx python-dotenv
+      - run: python -m iteka.notify check
+        env:
+          PYTHONPATH: src
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
