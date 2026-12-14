@@ -25,54 +25,39 @@ parts written by hand to learn them; the rest is scaffolding.
   daily (cheapest 60 pharmacies); every other drug one page first, medicines
   before other products, so all leaflets are in within about a week.
 
-## Next
+- **Tables** (`parse_pages.py`, `tables.py`): price per pharmacy with
+  coordinates, 12 weeks of weekly prices, active ingredient, leaflet sections.
+- **Photos** (`photos.py`): real product photos, once each, private bucket.
 
-1. **Pharmacy directory** (`/{city}/spisokaptek`, 15 pages, weekly): name,
-   address, lat/lon, `data-apteka-id` into `silver/pharmacies/`. This is
-   `dim_pharmacy`; the id is the same one drug pages use.
-   *You:* the parser, same pattern as the card parser.
-2. **Drug-page parser**: `drug_info` (МНН, form, dosage, Rx, photo URL),
-   `drug_offers` (one row per pharmacy and price), `drug_chart` (the site's
-   own weekly averages, kept separate). JSON-LD is parsed with `json.loads`.
-   *You:* the parser, with fixtures and tests prepared.
-3. **Photos**: once per drug into `images/{drug_id}/`, after checking the
-   robots.txt of `assets.i-teka.kz`. Kept private: they belong to the site.
-4. **dbt + DuckDB**: staging, `fct_drug_daily`, `fct_offer_daily`,
-   `dim_drug`, `dim_pharmacy`, price-change detection, dbt tests.
-   *You:* the marts after the first staging model.
-5. **Streamlit dashboard**, then **ML** (after 4 to 6 weeks of history), then
-   the **LLM assistant** with FastAPI and Docker.
+## The project: where, when and why medicine prices differ
 
-## Main product: the medicine assistant (LLM)
+Not a price finder: i-teka shows live prices, and for "where do I buy this
+today" live wins. What a live site does not show is patterns across places and
+time. No chatbot for now. Everything comes from the site by itself; nothing
+is photographed or typed in by hand.
 
-A chatbot in Russian and Kazakh. You type a question or send a photo of a
-medicine box. It finds the exact product in our catalog, answers from its
-patient leaflet with the section it used, and gives prices from our own data.
-"Cheapest nearby" was dropped: i-teka does it live, we would be a day behind.
+1. **Maps (geospatial)**, from the first drug pages on:
+   - price of the same basket by district, and which areas pay more;
+   - distance to the nearest pharmacy, and areas with few pharmacies;
+   - do pharmacies close to each other have lower prices? (spatial statistics)
+   - bad coordinates found and excluded (about 1 in 35 in Astana).
+2. **Time series**, weekly now, daily from 4 to 6 weeks of own data:
+   - price index by category; which drugs rise faster than others;
+   - unusual jumps and typing errors (10 tenge instead of 3,555);
+   - early sign of a shortage: pharmacies that sell a drug drop week by week;
+   - forecast against a simple baseline, tested walk-forward.
+3. **Photos and LLM engineering**, without a chatbot:
+   - a vision model reads name, dose and pack size from the box photo; the
+     catalog already has the right answer, so accuracy is measured for free;
+   - an LLM turns leaflets into fields (age limit, pregnancy, storage), checked
+     on a sample: structured output, evaluation, cost per 1,000 leaflets;
+   - drugs with similar names but different active ingredients.
+4. **dbt + DuckDB** under all of it, with tests; then a **Streamlit** dashboard
+   with the map, the price index and the alerts.
 
-| Step | What | LLM engineering skill | Data |
-|---|---|---|---|
-| 1 | Leaflet parser: sections to `silver/leaflets` | chunking, metadata | drug pages |
-| 2 | Question set: 100 questions with the right leaflet section | evals first | leaflets |
-| 3 | Search: keywords, embeddings, both; measured on step 2 | retrieval | leaflets |
-| 4 | Answers with a quoted section, or "not in the leaflet" | RAG, structured output | leaflets |
-| 5 | Tools: find drug, price now, price history, same МНН | tool use | silver, dbt |
-| 6 | Box photo to product; tested on 30 to 50 own photos | vision, entity matching | catalog, own photos |
-| 7 | Safety tests, cost and latency per answer, tracing | guardrails, operations | chat logs |
-
-Rules:
-
-- **Not a doctor**: no diagnosis, no personal dose, no "take this instead".
-  Emergencies get the emergency number (103) first, not a leaflet.
-- **No source, no answer**: every medical statement quotes a leaflet section.
-- **Numbers come from tools**, never from the model's memory.
-- **Leaflets and photos are not ours**: private bucket only, short quotes with
-  a link in answers, never in this repo.
-- **Health questions are private**: no names stored, logs can be deleted.
-
-*You:* the question set (2), the search (3) and the box photos (6).
-The official price limits (2,055 drugs, order No. 73 of 2026-07-04) match
-about 420 drugs exactly: a possible extra tool, not the product.
+An assistant on top of these tables stays possible later, if there is a need.
+Later, too: medical services (`/meduslugi`) for a "cost of care" map, clinics
+in aggregate only, without doctors' names.
 
 ## Rules for live data
 
