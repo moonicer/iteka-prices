@@ -14,7 +14,7 @@ ol{list-style:none;margin:0;padding:0;display:grid;gap:8px;align-content:start}l
 li>b:first-child{grid-row:span 2;width:26px;height:26px;border-radius:50%;background:var(--acc);color:var(--s);display:grid;place-items:center;font-size:14px}
 li a{color:var(--ink);font-weight:600;text-decoration:none}li a:hover{text-decoration:underline}.p{font-weight:700;white-space:nowrap;text-align:right}.d,.a{color:var(--ink2);font-size:13px}.d{text-align:right;white-space:nowrap}.tag{grid-column:2/-1;font-size:13px;color:var(--acc)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.chips button{border-radius:999px;padding:5px 12px;font-size:14px}.chips span{color:var(--ink2)}
-.stop{grid-column:2/-1;border-top:1px solid var(--grid);padding-top:6px;margin-top:4px}.stop ul{margin:2px 0 0;padding:0;list-style:none;font-size:13px}.stop ul li{all:unset;display:flex;justify-content:space-between;gap:12px;color:var(--ink2)}.stop ul span:last-child{white-space:nowrap}li.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}li.trip{cursor:pointer}.go{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--ink2);margin-top:8px}li .go a{color:var(--acc);border:1px solid var(--grid);border-radius:8px;padding:6px 12px;font-size:14px}.miss{grid-column:2/-1;font-size:13px;color:var(--bad)}
+.stop{grid-column:2/-1;border-top:1px solid var(--grid);padding-top:6px;margin-top:4px}.stop ul{margin:2px 0 0;padding:0;list-style:none;font-size:13px}.stop ul li{all:unset;display:flex;justify-content:space-between;gap:12px;color:var(--ink2)}.stop ul span:last-child{white-space:nowrap}li.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}li.trip{cursor:pointer}.go{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--ink2);margin-top:8px}li .go a{color:var(--acc);border:1px solid var(--grid);border-radius:8px;padding:6px 12px;font-size:14px}details{margin:0 0 12px}summary{cursor:pointer;margin-bottom:8px}#h{width:auto}#k{font:inherit;padding:8px 10px;border:1px solid var(--grid);border-radius:8px;background:var(--s);color:var(--ink);width:240px;max-width:100%}details .note{margin:0}.miss{grid-column:2/-1;font-size:13px;color:var(--bad)}
 .note{color:var(--ink2);font-size:13px;margin:12px 0 0}
 .pin{background:#1b64be;color:#fff;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;font:700 13px system-ui;box-shadow:0 1px 4px #0006}.me{background:#dc3c3d;border:3px solid #fff;border-radius:50%;box-shadow:0 1px 4px #0006}
 </style>
@@ -23,14 +23,19 @@ li a{color:var(--ink);font-weight:600;text-decoration:none}li a:hover{text-decor
 <div><label for="r">Going 1 km farther must save me at least <b id="rv"></b></label><input id="r" type="range" min="0" max="500" step="25" value="100"></div>
 <div><label for="e">A second stop must save me at least <b id="ev"></b></label><input id="e" type="range" min="0" max="2000" step="100" value="300"></div>
 <button id="loc" type="button">Use my location</button></div>
+<details id="road"><summary>Use real roads (2GIS)</summary><div class="bar">
+<div><label for="k">Your 2GIS key (stays in this browser)</label><input id="k" type="password" autocomplete="off" spellcheck="false"></div>
+<div><label for="h">Travel</label><select id="h"><option value="driving">By car, with traffic</option><option value="walking">On foot</option></select></div>
+<button id="go" type="button">Use roads</button></div><p id="rs" class="note" role="status"></p></details>
 <div id="chips" class="chips" aria-label="Your list"></div>
 <div class="main"><ol id="l" aria-live="polite"></ol><div id="m"></div></div><p class="note" id="n"></p>
 <script>
-__PLANNER__
+__SCRIPTS__
 const D=__DATA__,$=i=>document.getElementById(i),tg=n=>Math.round(n).toLocaleString("ru-RU")+" ₸",dist=k=>k<.95?Math.round(k*100)*10+" m":k.toFixed(1)+" km";
 const PH=D.pharmacies.map(p=>({name:p[0],address:p[1],at:[p[2],p[3]],slug:p[4]}));
 D.drugs.forEach(d=>d.offers=new Map(d.offers));
 const mid=a=>a.slice().sort((x,y)=>x-y)[a.length>>1];
+const legs=new Map(),where=i=>i==="me"?me:PH[i].at;let road=false,short=[];
 let me=[mid(PH.map(p=>p.at[0])),mid(PH.map(p=>p.at[1]))],chosen=false,list=[0],shown=[],open=0;
 const groups={};$("d").add(new Option("Choose…",""));
 D.drugs.forEach((d,i)=>{if(!groups[d.group]){groups[d.group]=document.createElement("optgroup");groups[d.group].label=d.group;$("d").append(groups[d.group])}groups[d.group].append(new Option(d.name,i))});
@@ -41,15 +46,19 @@ function el(t,x,c){const e=document.createElement(t);if(x!=null)e.textContent=x;
 function update(){
  const w=list.map(i=>D.drugs[i]),rate=+$("r").value,extra=+$("e").value;$("rv").textContent=tg(rate);$("ev").textContent=tg(extra);
  $("chips").replaceChildren(...list.map(i=>{const b=el("button",D.drugs[i].name+" ✕");b.type="button";b.setAttribute("aria-label","Remove "+D.drugs[i].name);b.onclick=()=>{list=list.filter(x=>x!==i);update()};return b}),...(list.length?[]:[el("span","Your list is empty: add a medicine.")]));
- const sorted=list.length?plans(me,PH,w,rate,extra):[];shown=best(sorted,5);open=0;
- const one=sorted.find(p=>p.stops.length===1&&p.found===w.length);
+ const sorted=list.length?plans(me,PH,w,rate,extra):[];short=best(sorted,8);open=0;
+ // Roads only if every leg is known already: moving a slider must not spend calculations.
+ const useRoad=road&&short.length>0&&!missingLegs(short,where,$("h").value,legs).size;
+ shown=(useRoad?byRoad(short,where,$("h").value,legs,rate,extra):short).slice(0,5);
+ const one=(useRoad?shown:sorted).find(p=>p.stops.length===1&&p.found===w.length&&!p.noRoad);
+ if(road)$("rs").textContent=useRoad?`Ranked by road. ${spentText()}`:"Your list, place or trips changed: press \"Use roads\" again.";
  $("l").replaceChildren(...shown.map((p,n)=>card(p,n,w,one)));
  const ds=w.map(d=>d.seen),odd=w.reduce((a,d)=>a+d.odd,0),when=ds.length?new Date(Math.min(...ds)).toLocaleString("en-GB",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"";
- $("n").textContent=list.length?`${chosen?"":"Showing the middle of the city: click the map where you are. "}Compared ${new Set(w.flatMap(d=>[...d.offers.keys()])).size} pharmacies, one and two stops. Prices seen from ${when}; check them on i-teka before you go. Distances are straight lines, there and back; by road it can be up to twice as far, so check the route in 2GIS or Yandex (that sends them your chosen location). `+(odd?`Left out ${odd} price(s) that look like typing errors or a single sachet.`:""):"";
+ $("n").textContent=list.length?`${chosen?"":"Showing the middle of the city: click the map where you are. "}Compared ${new Set(w.flatMap(d=>[...d.offers.keys()])).size} pharmacies, one and two stops. Prices seen from ${when}; check them on i-teka before you go. ${useRoad?"Distances and times are by road from 2GIS, there and back; the way back is assumed equal. ":"Distances are straight lines, there and back; by road it can be up to twice as far. "}The route buttons send your chosen place to 2GIS or Yandex. `+(odd?`Left out ${odd} price(s) that look like typing errors or a single sachet.`:""):"";
  drawMap(true)}
 function card(p,n,w,one){
  const li=el("li",null,"trip");li.tabIndex=0;const pick=()=>{open=n;drawMap(true)};li.onclick=pick;li.onkeydown=e=>{if(e.key==="Enter")pick()};
- li.append(el("b",n+1),el("div",p.stops.length===1?"One stop":"Two stops"),el("div",tg(p.sum),"p"),el("div","there and back","a"),el("div",dist(p.route),"d"));
+ li.append(el("b",n+1),el("div",p.stops.length===1?"One stop":"Two stops"),el("div",tg(p.sum),"p"),el("div",p.min?`by road, about ${Math.round(p.min)} min`:p.noRoad?"2GIS found no road":"there and back, straight line","a"),el("div",dist(p.route),"d"));
  if(one&&p!==one&&p.stops.length===2&&p.found===w.length){const s=one.sum-p.sum,k=one.route-p.route,a=[];if(s>0)a.push(tg(s)+" cheaper");if(s<0)a.push(tg(-s)+" dearer");if(Math.abs(k)>=.1)a.push(dist(Math.abs(k))+(k>0?" shorter":" longer"));li.append(el("div",a.join(", ")+" than the best single stop","tag"))}
  const miss=w.filter(d=>!p.stops.some(s=>d.offers.has(s)));if(miss.length)li.append(el("div","Not found here: "+miss.map(d=>d.name).join(", "),"miss"));
  p.stops.forEach(s=>{const box=el("div",null,"stop"),a=el("a",PH[s].name);a.href=`https://i-teka.kz/${D.city}/apteka/${PH[s].slug}`;a.target="_blank";a.rel="noopener";a.onclick=e=>e.stopPropagation();box.append(a,el("div",PH[s].address,"a"));
@@ -66,5 +75,15 @@ m.on("click",e=>move([e.latlng.lat,e.latlng.lng]));you.on("dragend",()=>{const p
 $("d").onchange=()=>{const v=$("d").value;if(v!==""&&!list.includes(+v))list.push(+v);$("d").value="";update()};
 let wait;for(const i of["r","e"])$(i).oninput=()=>{$("rv").textContent=tg($("r").value);$("ev").textContent=tg($("e").value);clearTimeout(wait);wait=setTimeout(update,150)};
 $("loc").onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>move([p.coords.latitude,p.coords.longitude]),()=>{$("loc").textContent="No location: click the map"}):0;
+const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
+function spentText(){return `About ${store.get("2gis-used")||0} of 1 000 free calculations used in this browser.`}
+$("k").value=store.get("2gis-key")||"";
+$("k").onchange=()=>{const v=$("k").value.trim();if(v!==(store.get("2gis-key")||"")){store.set("2gis-key",v);store.set("2gis-used",0)}};
+$("h").onchange=()=>update();
+$("go").onclick=async()=>{const key=$("k").value.trim();if(!key){$("rs").textContent="Paste your 2GIS key first.";return}if(!short.length)return;
+ $("go").disabled=true;$("rs").textContent="Asking 2GIS…";
+ try{const n=await fetchLegs(short,where,$("h").value,legs,key);store.set("2gis-used",+(store.get("2gis-used")||0)+n);road=true;update()}
+ catch(e){$("rs").textContent=e instanceof TypeError?"Could not reach 2GIS: check your internet.":e.message}
+ finally{$("go").disabled=false}};
 update();
 </script></html>

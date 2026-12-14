@@ -6,7 +6,8 @@ one saves enough. Price, distance and the extra stop are added up in tenge.
 
 This module picks and cleans the offers; plan.js finds the trips and
 finder.html shows them, in the browser, so your location and your list of
-medicines never leave your computer.
+medicines stay on your computer. Only if you press "Use roads" does road.js
+send your location and the shortlisted pharmacies to 2GIS.
 
 Cleaning:
 - one offer per pharmacy, the newest one;
@@ -32,7 +33,7 @@ from iteka.config import load_settings
 log = logging.getLogger("iteka.finder")
 
 TEMPLATE = Path(__file__).with_name("finder.html")
-PLANNER = Path(__file__).with_name("plan.js")
+SCRIPTS = [Path(__file__).with_name(name) for name in ("plan.js", "road.js")]
 LOW, HIGH, MAX_KM = 0.4, 3.0, 40
 
 
@@ -101,7 +102,7 @@ def main() -> None:
     data = json.dumps({"city": s.city, "drugs": drugs, "pharmacies": pharmacies},
                       ensure_ascii=False).replace("</", "<\\/")
     page = TEMPLATE.read_text(encoding="utf-8")
-    page = page.replace("__PLANNER__", PLANNER.read_text(encoding="utf-8"))
+    page = page.replace("__SCRIPTS__", "\n".join(p.read_text(encoding="utf-8") for p in SCRIPTS))
     out = s.data_dir / "browse" / "finder.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page.replace("__DATA__", data), encoding="utf-8")

@@ -66,3 +66,60 @@ test("same result as trying everything by hand, on 200 random lists", () => {
     assert.ok(Math.abs(top.total - bestTotal) < 1e-6, `list ${t}: ${top.total} vs ${bestTotal}`);
   }
 });
+
+// --- Road distances: a fake 2GIS where every road is twice the straight line,
+// except to the pharmacy across the river: five times.
+const { fetchLegs, missingLegs, byRoad } = require("../src/iteka/road.js");
+
+function fake2gis(far = []) {
+  const server = { calls: [], units: 0 };
+  server.ask = async (url, request) => {
+    const q = JSON.parse(request.body), p = q.points.map((x) => [x.lat, x.lon]);
+    server.calls.push({ url, q }); server.units += q.sources.length * q.targets.length;
+    return { status: 200, ok: true, json: async () => ({ routes: q.targets.map((t) => {
+      const river = far.some((f) => f[0] === p[t][0]);
+      const d = km(p[0], p[t]) * (river ? 5 : 2);
+      return { source_id: 0, target_id: t, status: "OK", distance: Math.round(d * 1000), duration: Math.round(d * 120) };
+    }) }) };
+  };
+  return server;
+}
+
+test("the road can change the winner", async () => {
+  const ph = [at(1), at(1.4)], w = [drug({ 0: 1000, 1: 1000 })];
+  const where = (i) => (i === "me" ? home : ph[i].at), cache = new Map();
+  const trips = best(plans(home, ph, w, 100, 300), 8);
+  assert.equal(trips[0].stops[0], 0);
+  await fetchLegs(trips, where, "driving", cache, "k", fake2gis([ph[0].at]).ask);
+  const road = byRoad(trips, where, "driving", cache, 100, 300);
+  assert.equal(road[0].stops[0], 1);
+  assert.ok(Math.abs(road[0].route - 5.6) < 0.01); // 1.4 km * 2, there and back
+  assert.ok(Math.abs(road[0].min - 11.2) < 0.1);
+});
+
+test("calculations are spent once, and never for nothing", async () => {
+  const ph = [at(1), at(2), at(3)], server = fake2gis(), cache = new Map();
+  const where = (i) => (i === "me" ? home : ph[i].at);
+  const trips = [{ stops: [0] }, { stops: [0, 1] }, { stops: [2] }];
+  // me->0, me->1, me->2 and 0->1
+  assert.equal(await fetchLegs(trips, where, "driving", cache, "k", server.ask), 4);
+  assert.equal(server.units, 4);
+  assert.equal(await fetchLegs(trips, where, "driving", cache, "k", server.ask), 0);
+  assert.equal(missingLegs(trips, where, "walking", cache).size, 2); // other values on foot
+});
+
+test("a bad key gives a clear message, without showing the key", async () => {
+  const ask = async () => ({ status: 403, ok: false });
+  await assert.rejects(fetchLegs([{ stops: [0] }], () => home, "driving", new Map(), "SECRET", ask),
+    (e) => /refused the key/.test(e.message) && !/SECRET/.test(e.message));
+});
+
+test("a trip without a road goes last", async () => {
+  const ph = [at(1), at(2)], cache = new Map(), where = (i) => (i === "me" ? home : ph[i].at);
+  const trips = [{ stops: [0], found: 1, sum: 500 }, { stops: [1], found: 1, sum: 900 }];
+  const ask = async () => ({ status: 200, ok: true, json: async () => ({ routes: [
+    { target_id: 1, status: "ROUTE_NOT_FOUND" }, { target_id: 2, status: "OK", distance: 4000, duration: 600 }] }) });
+  await fetchLegs(trips, where, "driving", cache, "k", ask);
+  const road = byRoad(trips, where, "driving", cache, 100, 300);
+  assert.deepEqual([road[0].stops, road[1].noRoad], [[1], true]);
+});

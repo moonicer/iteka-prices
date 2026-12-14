@@ -41,7 +41,10 @@ is photographed or typed in by hand.
      one-stop and two-stop trips for a list of medicines, with price, distance
      and the extra stop in one ranking. 40 medicines (`basket.py`), collected
      from every pharmacy daily. Each trip opens as a route in 2GIS or Yandex
-     Maps. Next: rank by road distance, which can be twice the straight line;
+     Maps, and can be ranked by real road distance and time (`road.js`, 2GIS
+     Distance Matrix). The free key is for testing: 1,000 calculations in one
+     month, 8 to 24 per search. After that: a paid key, or our own router on
+     OpenStreetMap data;
    - price of the same basket by district, and which areas pay more;
    - "pharmacy deserts": distance to the nearest pharmacy, and to the nearest
      one that has a given medicine;
