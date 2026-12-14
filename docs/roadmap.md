@@ -31,12 +31,15 @@ parts written by hand to learn them; the rest is scaffolding.
 
 ## The project: where, when and why medicine prices differ
 
-Not a price finder: i-teka shows live prices, and for "where do I buy this
-today" live wins. What a live site does not show is patterns across places and
-time. No chatbot for now. Everything comes from the site by itself; nothing
+i-teka shows live prices, so a plain price list adds nothing. What it does not
+show is patterns across places and time, and one ranking of price and distance
+together. No chatbot for now. Everything comes from the site by itself; nothing
 is photographed or typed in by hand.
 
 1. **Maps (geospatial)**, from the first drug pages on:
+   - **5 best pharmacies** (`finder.py`, done): price plus distance as one
+     ranking, for the basket of 40 medicines (`basket.py`) collected from every
+     pharmacy daily. Next: a whole shopping list in one trip;
    - price of the same basket by district, and which areas pay more;
    - distance to the nearest pharmacy, and areas with few pharmacies;
    - do pharmacies close to each other have lower prices? (spatial statistics)

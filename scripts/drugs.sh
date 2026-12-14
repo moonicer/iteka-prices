@@ -60,6 +60,7 @@ if py iteka.tables --dt "$DT"; then
         [ -d "data/silver/$layer/dt=$DT" ] || continue
         py iteka.storage upload --dt "$DT" --layer "silver/$layer" || problems=" (table upload failed)"
     done
+    py iteka.finder || problems="$problems (finder page failed)"
     if [ "$code" -ne 2 ]; then
         py iteka.photos --max 500 && py iteka.storage upload --layer images ||
             problems="$problems (photos failed)"

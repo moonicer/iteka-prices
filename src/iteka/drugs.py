@@ -14,6 +14,8 @@ Choices (why), measured on 2026-12-14 for Astana:
   drugs and the cheapest 60 for the rest: 26,166 pages instead of 45,296.
 - A page budget per day, not a time budget: pages already on disk count, so a
   crash and a resume cannot add up to more than one day's load on the site.
+- A fixed basket of 40 common medicines (basket.py) gets every pharmacy, every
+  day: maps and "best price near me" need the dear pharmacies too.
 - Every page also has the patient leaflet, the active ingredient (МНН), the
   photo URL and 12 weeks of prices. The assistant needs those for all medicines
   soon, more than it needs every price. So the first visit to a drug takes one
@@ -34,6 +36,7 @@ from pathlib import Path
 
 import duckdb
 
+from iteka.basket import SLUGS as BASKET
 from iteka.config import load_settings
 from iteka.fetch import PoliteFetcher, StopScraping
 from iteka.snapshot import KZ_TZ, Snapshot, read_manifest
@@ -116,9 +119,11 @@ def build_queue(ranked: list[str], visits: dict[str, str], today: str,
 
 
 def crawl(snap: Snapshot, city: str, queue: list[str], max_pages: int,
-          out_of_time: Callable[[], bool], first_visit: set[str] = frozenset()) -> int:
+          out_of_time: Callable[[], bool], first_visit: set[str] = frozenset(),
+          basket: set[str] = frozenset()) -> int:
     """Visit drugs in order until the page budget or the time is used up. Drugs
-    in `first_visit` get one page. Returns the number of drugs visited."""
+    in `first_visit` get one page, those in `basket` all of them. Returns the
+    number of drugs visited."""
     root = snap.day_dir / SOURCE
     used = len(list(root.glob("*/page=*.html.gz")))  # by an earlier start today
 
@@ -143,8 +148,10 @@ def crawl(snap: Snapshot, city: str, queue: list[str], max_pages: int,
         first = get(slug, 1)
         if first is None:
             continue
-        most = 1 if slug in first_visit else PAGES_PER_DRUG
-        for page in range(2, min(last_page(first, slug), most) + 1):
+        last = last_page(first, slug)
+        if slug not in basket:
+            last = min(last, 1 if slug in first_visit else PAGES_PER_DRUG)
+        for page in range(2, last + 1):
             get(slug, page)
         if done % 50 == 0:
             log.info("%d drugs, %d of %d pages", done + 1, used, max_pages)
@@ -165,6 +172,7 @@ def main() -> None:
         snap = Snapshot(s, f)
         stop_at = datetime.combine(datetime.fromisoformat(snap.dt), args.until, tzinfo=KZ_TZ)
         ranked = by_popularity(s.data_dir, s.city)
+        ranked = [*BASKET, *(slug for slug in ranked if slug not in set(BASKET))]
         queue = build_queue(ranked, last_visits(s.data_dir, s.city), snap.dt,
                             first_of_all=medicines(s.data_dir, s.city))
         # Before today, so that a resume after a crash decides the same way.
@@ -173,7 +181,7 @@ def main() -> None:
         log.info("%d drugs, %d never visited", len(ranked), len(first_visit))
         try:
             n = crawl(snap, s.city, queue, args.max_pages,
-                      lambda: datetime.now(KZ_TZ) >= stop_at, first_visit)
+                      lambda: datetime.now(KZ_TZ) >= stop_at, first_visit, set(BASKET))
         except StopScraping as e:
             log.error("STOPPED: %s", e)
             raise SystemExit(2)

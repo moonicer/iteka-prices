@@ -21,10 +21,11 @@ class FakeSite:
                                 for n in range(2, self.pages[slug] + 1))
 
 
-def run(tmp_path, pages, queue, max_pages=100, out_of_time=lambda: False, first_visit=frozenset()):
+def run(tmp_path, pages, queue, max_pages=100, out_of_time=lambda: False, first_visit=frozenset(),
+        basket=frozenset()):
     site = FakeSite(pages)
     snap = Snapshot(Settings(data_dir=tmp_path, run_date=DT), site)
-    crawl(snap, "astana", queue, max_pages, out_of_time, first_visit)
+    crawl(snap, "astana", queue, max_pages, out_of_time, first_visit, basket)
     return site.requested
 
 
@@ -79,6 +80,10 @@ def test_medicines_go_before_other_products_that_waited_as_long():
 def test_first_visit_takes_one_page(tmp_path):
     assert run(tmp_path, {"new": 5, "known": 2}, ["new", "known"], first_visit={"new"}) == [
         ("new", 1), ("known", 1), ("known", 2)]
+
+
+def test_basket_drugs_get_every_page(tmp_path):
+    assert len(run(tmp_path, {"smekta": 19}, ["smekta"], basket={"smekta"})) == 19
 
 
 def test_visits_before_today_ignore_today(tmp_path):
