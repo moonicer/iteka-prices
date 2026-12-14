@@ -60,11 +60,35 @@ The site changes while we crawl (Astana takes about 3 hours). Measured on
   crawls in a row without it, both with `failed = 0` in `crawl.json`.
 - **A missing day stays missing**: no filling in of prices we did not see.
 
+## Durable execution
+
+Goal: a job that is killed at any moment finishes later, without losing or
+repeating work. Every new job (drug pages, parsers, dbt) follows these rules:
+
+- **Small steps, each saved before the next**: one page, one file.
+- **Safe to run twice**: a step checks for its saved result first.
+- **State on disk, not in memory**: saved pages, `crawl.json`, `.done` files.
+- **A block is final for the day**: no restart may retry after a 403/CAPTCHA.
+
+Have: resume after a reboot, repair of damaged files, Sunday catch-up.
+
+Missing, in this order:
+
+1. **Retry without a reboot**: if only the job dies (killed, out of memory,
+   failed upload), nothing restarts it until the next boot. Let the timer
+   check again every hour; a finished night exits at once.
+2. **Alert from outside the VM**: a VM that is off cannot report itself. The
+   job pings an external monitor when done; no ping by a set hour = message.
+3. **Restore from S3**: rebuild `data/` on a new VM from the bucket, including
+   `crawl.json` and the `.done` files (these are not uploaded yet).
+4. **An orchestrator (Dagster or Prefect)**, once dbt and several dependent
+   jobs exist. Not now: for one job it adds a server and a database on the
+   same VM, and would go down with it.
+
 ## VM housekeeping (later)
 
 - Delete local raw HTML after a confirmed upload (drug pages add about
   120 MB a day). Keep `crawl.json`: the Sunday catch-up reads it.
-- Alert when a night fails.
 - Backups of the S3 data.
 
 ## Not collected, on purpose
