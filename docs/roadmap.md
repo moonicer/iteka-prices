@@ -79,8 +79,8 @@ Missing, in this order:
    check again every hour; a finished night exits at once.
 2. **Alert from outside the VM**: a VM that is off cannot report itself. The
    job pings an external monitor when done; no ping by a set hour = message.
-3. **Restore from S3**: rebuild `data/` on a new VM from the bucket, including
-   `crawl.json` and the `.done` files (these are not uploaded yet).
+3. **Restore from S3**: rebuild `data/` on a new VM from the bucket. Raw
+   pages and `crawl.json` are there; the `.done` files are not uploaded yet.
 4. **An orchestrator (Dagster or Prefect)**, once dbt and several dependent
    jobs exist. Not now: for one job it adds a server and a database on the
    same VM, and would go down with it.
