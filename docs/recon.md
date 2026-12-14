@@ -27,7 +27,7 @@ Our policy (enforced in `config.py` / `fetch.py`):
 | Page | Pattern | Pagination |
 |---|---|---|
 | Category list | links in the menu of any category page | none |
-| Category page | `/{city}/drug-categories/{slug}` | `?GlossaryTnfull_page=N`, last page = highest N in the pagination links (17 for antibiotics) |
+| Category page | `/{city}/drug-categories/{slug}` | `?GlossaryTnfull_page=N`, last page = highest N in the pagination links (17 for antibiotics); see section 9 for the numbering |
 | Drug page | `/{city}/medicaments/{slug}` | pharmacy list: `?page=N` (`<link rel="next">`) |
 | Pharmacy list | `/{city}/spisokaptek` | `?page=N`; Astana: 708 pharmacies, 15 pages |
 | Pharmacy page | `/{city}/apteka/{slug}` | none |
@@ -105,7 +105,23 @@ Cities: JSON inside `citySelector({...})` in `<body x-data>`, fields `id`, `name
 - A pharmacy page (`/apteka/{slug}`) shows only 10 popular drugs, without
   prices. Its full list is behind a search, which we do not use.
 
-## 9. Open questions
+## 9. Category pages are numbered from zero (found 2026-12-14)
+- No parameter = first page, `?GlossaryTnfull_page=1` = SECOND page, `=2` =
+  third. The site's own links never use `=1`, and list one page too many.
+- Until 2026-12-14 we followed the links, so **every multi-page category lacks
+  its second page (up to 30 products) on dt 2026-12-08 to 2026-12-12**, in all
+  cities. It cannot be recovered. About 30 categories looked like they had
+  exactly 30 products; that was the visible sign.
+- The page title has the real total ("(494) цены в аптеках"). The crawler now
+  compares it with what it saved: `cards` and `listed` in `crawl.json`.
+
+## 10. Text on drug pages
+- The full patient leaflet is in the plain HTML for medicines: one
+  `.instruction-content` block per section (indications, contraindications,
+  dosage, side effects...). Other products usually have none.
+- "Характеристики" has the form, МНН, pack size, category, dose, Rx status.
+
+## 11. Open questions
 - How the card `drugPrice` is computed (average, a default pharmacy, or
   stale?). Compare cards with JSON-LD across many drugs once drug pages are
   collected.

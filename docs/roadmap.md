@@ -21,8 +21,9 @@ parts written by hand to learn them; the rest is scaffolding.
 - **Card parser** (`parse.py`) and **silver writer** (`silver.py`): a day of
   category pages to `silver/cards/dt=.../city=.../cards.parquet`.
 - **Drug pages** (`drugs.py`, `scripts/drugs.sh`): price per pharmacy, Astana,
-  after the nightly crawl. The cheapest 60 pharmacies per drug; 2,100 pages a
-  day: the 200 most widely sold drugs daily, the rest about every 17 days.
+  after the nightly crawl, 2,100 pages a day. The 200 most widely sold drugs
+  daily (cheapest 60 pharmacies); every other drug one page first, medicines
+  before other products, so all leaflets are in within about a week.
 
 ## Next
 
@@ -42,25 +43,36 @@ parts written by hand to learn them; the rest is scaffolding.
 5. **Streamlit dashboard**, then **ML** (after 4 to 6 weeks of history), then
    the **LLM assistant** with FastAPI and Docker.
 
-## Later: "cheapest nearby" Telegram bot
+## Main product: the medicine assistant (LLM)
 
-You send a drug name and your location; the bot lists the cheapest pharmacies
-near you with price, distance, address and when the price was seen.
+A chatbot in Russian and Kazakh. You type a question or send a photo of a
+medicine box. It finds the exact product in our catalog, answers from its
+patient leaflet with the section it used, and gives prices from our own data.
+"Cheapest nearby" was dropped: i-teka does it live, we would be a day behind.
 
-Needs steps 1 and 2 first: `dim_pharmacy` gives the coordinates and
-`drug_offers` the price per pharmacy. The raw pages for both are being
-collected. Start with the 200 drugs refreshed every day: other prices can be
-two weeks old.
+| Step | What | LLM engineering skill | Data |
+|---|---|---|---|
+| 1 | Leaflet parser: sections to `silver/leaflets` | chunking, metadata | drug pages |
+| 2 | Question set: 100 questions with the right leaflet section | evals first | leaflets |
+| 3 | Search: keywords, embeddings, both; measured on step 2 | retrieval | leaflets |
+| 4 | Answers with a quoted section, or "not in the leaflet" | RAG, structured output | leaflets |
+| 5 | Tools: find drug, price now, price history, same МНН | tool use | silver, dbt |
+| 6 | Box photo to product; tested on 30 to 50 own photos | vision, entity matching | catalog, own photos |
+| 7 | Safety tests, cost and latency per answer, tracing | guardrails, operations | chat logs |
 
-- **A separate bot** from the alert bot, with its own token.
-- **Finds prices, gives no medical advice**: it never suggests a drug or a
-  substitute.
-- **Always shows the age of a price** and links to the i-teka page.
-- **Hides prices that look like typing errors** (for example 10 tenge instead
-  of 3,555).
-- **Does not store user locations**: used for one answer, then dropped.
-- **Private at first** (you and friends). Ask i-teka before opening it to
-  everyone: it would show their data to the public.
+Rules:
+
+- **Not a doctor**: no diagnosis, no personal dose, no "take this instead".
+  Emergencies get the emergency number (103) first, not a leaflet.
+- **No source, no answer**: every medical statement quotes a leaflet section.
+- **Numbers come from tools**, never from the model's memory.
+- **Leaflets and photos are not ours**: private bucket only, short quotes with
+  a link in answers, never in this repo.
+- **Health questions are private**: no names stored, logs can be deleted.
+
+*You:* the question set (2), the search (3) and the box photos (6).
+The official price limits (2,055 drugs, order No. 73 of 2026-07-04) match
+about 420 drugs exactly: a possible extra tool, not the product.
 
 ## Rules for live data
 
@@ -75,6 +87,8 @@ The site changes while we crawl (Astana takes about 3 hours). Measured on
 - **Missing is not "out of stock"**: count a drug as gone only after two
   crawls in a row without it, both with `failed = 0` in `crawl.json`.
 - **A missing day stays missing**: no filling in of prices we did not see.
+- **Days before 2026-12-14 are incomplete**: each category lacks its second
+  page (docs/recon.md, section 9). Drugs that "appear" on the 14th are not new.
 
 ## Durable execution
 

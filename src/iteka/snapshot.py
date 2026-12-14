@@ -5,8 +5,8 @@ What it does:
    `/{city}/drug-categories/{slug}` link on a category's page 1 is queued.
    (The side menu shows only ~44 categories; parents such as
    "lekarstvennye-preparaty-i-bad" link to ~50 more, some nested deeper.)
-2. For each category: fetches page 1, reads the last page number from the
-   pagination, then fetches pages 2..N.
+2. For each category: fetches the first page, reads the last page number from
+   the pagination, then fetches the others (see category_pages).
 3. Saves each page as gzipped HTML, unchanged, under
    data/raw/dt=YYYY-MM-DD/city={city}/category={slug}/page={nnn}.html.gz
    and appends one line per page to a manifest.jsonl in the same day folder.
@@ -67,7 +67,6 @@ def category_slugs(html: str, city: str) -> list[str]:
     return sorted(set(re.findall(pattern, html)))
 
 
-FULL_PAGE = 30  # cards on a full category page
 # The <div> of one drug card. Count these, not "addToCartButton(": cards of
 # drugs that are only "На заказ" (on order) have no cart button and no price.
 CARD_MARKER = "rounded-16 bg-dark-5 p-12"
@@ -77,17 +76,11 @@ def card_count(html: str) -> int:
     return html.count(CARD_MARKER)
 
 
-def worth_fetching_last(prev_html: str | None) -> bool:
-    """Should we fetch the last page the pagination lists?
-
-    The site's pagination lists one page too many: on 2026-12-08/09 the last
-    listed page was empty in every multi-page category (134 of 134). Every
-    other page holds exactly 30 cards, except the real last one. So: fetch the
-    listed last page only if the page before it was full (or unknown, because
-    it failed). Skips about 70% of those empty requests and loses no cards in
-    the saved days.
-    """
-    return prev_html is None or card_count(prev_html) >= FULL_PAGE
+def listed_total(html: str) -> int | None:
+    """How many products the category has, from the page title: "... (494) цены"."""
+    title = re.search(r"<title>(.*?)</title>", html, re.S)
+    found = title and re.search(r"\((\d+)\)", title[1])
+    return int(found[1]) if found else None
 
 
 def last_page(html: str) -> int:
@@ -95,9 +88,28 @@ def last_page(html: str) -> int:
     return max(pages, default=1)
 
 
+# The site counts category pages from zero: no parameter is the first page,
+# `?GlossaryTnfull_page=1` the SECOND, `=2` the third. Its own links skip
+# `=1` and list one page too many. Until 2026-12-14 we followed those links, so
+# every multi-page category lacks its second page (30 products) before that.
+#
+# File names keep the old meaning, so a file never means two things: page=001
+# is the first page, page=002 is `=2` and so on. The page we used to miss,
+# `=1`, is saved as page=000.
+SECOND = 0
+
+
+def category_pages(listed: int) -> list[int]:
+    """File numbers of all pages after the first, in the order the site shows
+    them. `listed` is the highest number in the pagination; that page is empty."""
+    return [SECOND, *range(2, listed)] if listed > 1 else []
+
+
 def category_url(city: str, slug: str, page: int) -> str:
     base = f"/{city}/drug-categories/{slug}"
-    return base if page == 1 else f"{base}?{PAGE_PARAM}={page}"
+    if page == 1:
+        return base
+    return f"{base}?{PAGE_PARAM}={1 if page == SECOND else page}"
 
 
 def read_saved(path: Path) -> str | None:
@@ -115,12 +127,16 @@ def read_saved(path: Path) -> str | None:
         return None
 
 
-def write_crawl_record(day_dir: Path, failed: int, categories: int) -> dict | None:
+def write_crawl_record(day_dir: Path, failed: int, categories: int,
+                       cards: int = 0, listed: int = 0) -> dict | None:
     """Write crawl.json: this city's crawl reached the end. Returns the record.
 
     Times come from the manifest, not from this process, so after a crash and
     a resume they still cover the whole crawl: a wide gap between started_at
     and finished_at shows that the day's prices are hours apart.
+
+    `cards` is what we saved, `listed` what the site says its categories hold.
+    Close to equal, or pages are missing.
     """
     rows = [r for r in read_manifest(day_dir) if "category" in r]
     if not rows:
@@ -132,6 +148,8 @@ def write_crawl_record(day_dir: Path, failed: int, categories: int) -> dict | No
         "pages": len({r["path"] for r in rows}),
         "failed": failed,
         "categories": categories,
+        "cards": cards,
+        "listed": listed,
     }
     (day_dir / "crawl.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
     return record
@@ -161,6 +179,8 @@ class Snapshot:
         self.manifest = self.day_dir / "manifest.jsonl"
         self.saved = self.skipped = 0
         self.failed: list[tuple[str, int, str]] = []  # (slug, page, reason)
+        self.cards: dict[str, int] = {}  # category -> cards saved
+        self.listed: dict[str, int] = {}  # category -> cards the site announces
 
     def _path(self, slug: str, page: int) -> Path:
         return self.day_dir / f"category={slug}" / f"page={page:03d}.html.gz"
@@ -226,16 +246,16 @@ class Snapshot:
         if first is None:
             return []
         found = category_slugs(first, self.s.city)
-        listed = last_page(first)
-        n = min(listed, max_pages) if max_pages else listed
-        log.info("category %s: %d page(s)", slug, n)
-        prev = first
-        for p in range(2, n + 1):
-            if p == listed and not worth_fetching_last(prev):
-                log.info("category %s: skipping listed last page %d "
-                         "(page %d was not full)", slug, p, p - 1)
-                break
-            prev = self.page(slug, p)
+        pages = category_pages(last_page(first))
+        if max_pages:
+            pages = pages[:max_pages - 1]
+        log.info("category %s: %d page(s)", slug, len(pages) + 1)
+        cards = card_count(first) + sum(card_count(self.page(slug, p) or "") for p in pages)
+        total = listed_total(first)
+        self.cards[slug], self.listed[slug] = cards, cards if total is None else total
+        # A few products come and go while we page; a whole page does not.
+        if total is not None and cards < total - 10 and not max_pages:
+            log.warning("category %s: saved %d of %d products", slug, cards, total)
         return found
 
 
@@ -302,7 +322,8 @@ def main() -> None:
             log.info("categories crawled: %d, discovered: %d", done, len(seen))
             (snap.day_dir / "categories.txt").write_text("\n".join(sorted(seen)) + "\n")
             if not (args.max_categories or args.max_pages):  # not for test runs
-                write_crawl_record(snap.day_dir, len(snap.failed), done)
+                write_crawl_record(snap.day_dir, len(snap.failed), done,
+                                   sum(snap.cards.values()), sum(snap.listed.values()))
         except StopScraping as e:
             log.error("STOPPED: %s", e)
             raise SystemExit(2)

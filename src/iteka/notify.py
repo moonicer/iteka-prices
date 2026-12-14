@@ -78,6 +78,8 @@ def night_text(data_dir: Path, dt: str, code: int | None, attempt: int) -> str:
         span = datetime.fromisoformat(r["finished_at"]) - datetime.fromisoformat(r["started_at"])
         failed = f", {r['failed']} failed" if r["failed"] else ""
         lines.append(f"• {city}: {r['pages']} pages{failed}, {span.total_seconds() / 60:.0f} min")
+        if r.get("cards", 0) < 0.98 * r.get("listed", 0):
+            lines.append(f"  ⚠️ saved {r['cards']} of {r['listed']} products: pages missing?")
     if len(lines) == 1:
         lines.append("No pages saved.")
     if attempt > 1:

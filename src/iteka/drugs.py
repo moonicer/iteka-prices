@@ -14,6 +14,10 @@ Choices (why), measured on 2026-12-14 for Astana:
   drugs and the cheapest 60 for the rest: 26,166 pages instead of 45,296.
 - A page budget per day, not a time budget: pages already on disk count, so a
   crash and a resume cannot add up to more than one day's load on the site.
+- Every page also has the patient leaflet, the active ingredient (МНН), the
+  photo URL and 12 weeks of prices. The assistant needs those for all medicines
+  soon, more than it needs every price. So the first visit to a drug takes one
+  page only, and medicines go before shampoo and wheelchairs.
 - Queue: the drugs sold in most pharmacies every day, then the ones not visited
   for longest. It is rebuilt from the silver cards and the manifests on every
   start, so there is no queue to lose or repair.
@@ -64,11 +68,30 @@ def by_popularity(data_dir: Path, city: str) -> list[str]:
     return [slug for (slug,) in rows]
 
 
-def last_visits(data_dir: Path, city: str) -> dict[str, str]:
-    """slug -> the last day (dt) we asked for its page."""
+# Categories of medicines, by words in their slug. Rough on purpose: it only
+# decides who goes first; everything else is visited too, later.
+MEDICINE = re.compile(
+    r"preparat|lekarstv|protivo|sredstva-(lech|pri-|ot-(migreni|kashlya))|kashlya|anestetiki"
+    r"|immun|probiotik|uspokoiteljnye|obezboliv|bakteriofag|dermatolog"
+)
+
+
+def medicines(data_dir: Path, city: str) -> set[str]:
+    """Slugs from the newest silver cards that are prescription drugs or sit in
+    a medicine category."""
+    files = sorted(data_dir.glob(f"silver/cards/dt=*/city={city}/cards.parquet"))
+    rows = duckdb.execute("select distinct slug, category, is_rx from read_parquet(?)",
+                          [str(files[-1])]).fetchall()
+    return {slug for slug, category, is_rx in rows if is_rx or MEDICINE.search(category)}
+
+
+def last_visits(data_dir: Path, city: str, before: str = "9999") -> dict[str, str]:
+    """slug -> the last day (dt) we asked for its page, among days < `before`."""
     visits: dict[str, str] = {}
     for day in sorted(data_dir.glob(f"raw/dt=*/city={city}")):
         dt = day.parent.name.removeprefix("dt=")
+        if dt >= before:
+            continue
         for row in read_manifest(day):
             if row.get("source") == SOURCE:
                 visits[row["slug"]] = dt
@@ -76,8 +99,9 @@ def last_visits(data_dir: Path, city: str) -> dict[str, str]:
 
 
 def build_queue(ranked: list[str], visits: dict[str, str], today: str,
-                popular: int = POPULAR) -> list[str]:
-    """Today's order. `ranked` is most popular first.
+                popular: int = POPULAR, first_of_all: set[str] = frozenset()) -> list[str]:
+    """Today's order. `ranked` is most popular first; drugs in `first_of_all`
+    go before others that have waited equally long.
 
     Drugs already visited today come before new ones: after a crash, this
     completes a drug that has only some of its pages. Saved pages cost nothing.
@@ -86,14 +110,15 @@ def build_queue(ranked: list[str], visits: dict[str, str], today: str,
     started = [s for s in rest if visits.get(s) == today]
     # sorted() keeps the popularity order among drugs with the same last visit;
     # "" (never visited) sorts before any date.
-    waiting = sorted((s for s in rest if visits.get(s) != today), key=lambda s: visits.get(s, ""))
+    waiting = sorted((s for s in rest if visits.get(s) != today), 
+                     key=lambda s: (visits.get(s, ""), s not in first_of_all))
     return first + started + waiting
 
 
 def crawl(snap: Snapshot, city: str, queue: list[str], max_pages: int,
-          out_of_time: Callable[[], bool]) -> int:
-    """Visit drugs in order until the page budget or the time is used up.
-    Returns the number of drugs visited."""
+          out_of_time: Callable[[], bool], first_visit: set[str] = frozenset()) -> int:
+    """Visit drugs in order until the page budget or the time is used up. Drugs
+    in `first_visit` get one page. Returns the number of drugs visited."""
     root = snap.day_dir / SOURCE
     used = len(list(root.glob("*/page=*.html.gz")))  # by an earlier start today
 
@@ -118,7 +143,8 @@ def crawl(snap: Snapshot, city: str, queue: list[str], max_pages: int,
         first = get(slug, 1)
         if first is None:
             continue
-        for page in range(2, min(last_page(first, slug), PAGES_PER_DRUG) + 1):
+        most = 1 if slug in first_visit else PAGES_PER_DRUG
+        for page in range(2, min(last_page(first, slug), most) + 1):
             get(slug, page)
         if done % 50 == 0:
             log.info("%d drugs, %d of %d pages", done + 1, used, max_pages)
@@ -138,11 +164,16 @@ def main() -> None:
     with PoliteFetcher(s) as f:
         snap = Snapshot(s, f)
         stop_at = datetime.combine(datetime.fromisoformat(snap.dt), args.until, tzinfo=KZ_TZ)
-        queue = build_queue(by_popularity(s.data_dir, s.city),
-                            last_visits(s.data_dir, s.city), snap.dt)
+        ranked = by_popularity(s.data_dir, s.city)
+        queue = build_queue(ranked, last_visits(s.data_dir, s.city), snap.dt,
+                            first_of_all=medicines(s.data_dir, s.city))
+        # Before today, so that a resume after a crash decides the same way.
+        known = last_visits(s.data_dir, s.city, before=snap.dt)
+        first_visit = set(ranked[POPULAR:]) - set(known)
+        log.info("%d drugs, %d never visited", len(ranked), len(first_visit))
         try:
             n = crawl(snap, s.city, queue, args.max_pages,
-                      lambda: datetime.now(KZ_TZ) >= stop_at)
+                      lambda: datetime.now(KZ_TZ) >= stop_at, first_visit)
         except StopScraping as e:
             log.error("STOPPED: %s", e)
             raise SystemExit(2)

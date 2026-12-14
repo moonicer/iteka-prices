@@ -10,12 +10,13 @@ from iteka.notify import TelegramError, call, check_text, find_token, night_text
 TOKEN = "123:SECRET"
 
 
-def finished_city(data_dir, city, failed=0):
+def finished_city(data_dir, city, failed=0, cards=100):
     d = data_dir / "raw" / "dt=2026-12-15" / f"city={city}"
     d.mkdir(parents=True)
     (d / "crawl.json").write_text(json.dumps({
         "started_at": "2026-12-14T22:00:00+00:00", "finished_at": "2026-12-15T01:00:00+00:00",
-        "pages": 696, "failed": failed, "categories": 180}))
+        "pages": 696, "failed": failed, "categories": 180,
+        "cards": cards, "listed": 100}))
 
 
 def test_summary_of_a_clean_night(tmp_path):
@@ -58,3 +59,8 @@ def test_token_is_found_despite_terminal_control_codes():
     token = "123456789:" + "A" * 35
     assert find_token(f"\x1b[200~{token}\x1b[201~\n") == token
     assert find_token("\x16") is None  # Ctrl+V that was not a paste
+
+
+def test_summary_warns_when_the_site_lists_more_products(tmp_path):
+    finished_city(tmp_path, "astana", cards=80)
+    assert "saved 80 of 100 products" in night_text(tmp_path, "2026-12-15", 0, 1)

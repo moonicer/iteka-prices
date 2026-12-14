@@ -1,5 +1,5 @@
 from iteka.config import Settings
-from iteka.drugs import build_queue, crawl, drug_url, last_page, last_visits
+from iteka.drugs import MEDICINE, build_queue, crawl, drug_url, last_page, last_visits
 from iteka.snapshot import Snapshot
 
 DT = "2026-12-15"
@@ -21,10 +21,10 @@ class FakeSite:
                                 for n in range(2, self.pages[slug] + 1))
 
 
-def run(tmp_path, pages, queue, max_pages=100, out_of_time=lambda: False):
+def run(tmp_path, pages, queue, max_pages=100, out_of_time=lambda: False, first_visit=frozenset()):
     site = FakeSite(pages)
     snap = Snapshot(Settings(data_dir=tmp_path, run_date=DT), site)
-    crawl(snap, "astana", queue, max_pages, out_of_time)
+    crawl(snap, "astana", queue, max_pages, out_of_time, first_visit)
     return site.requested
 
 
@@ -65,3 +65,22 @@ def test_stops_when_out_of_time(tmp_path):
 def test_a_drug_that_is_gone_counts_as_visited(tmp_path):
     run(tmp_path, {"a": 1}, ["gone", "a"])
     assert last_visits(tmp_path, "astana") == {"gone": DT, "a": DT}
+
+
+def test_medicines_go_before_other_products_that_waited_as_long():
+    ranked = ["shampoo", "pill", "syrup"]
+    assert build_queue(ranked, {}, DT, popular=0, first_of_all={"pill", "syrup"}) == [
+        "pill", "syrup", "shampoo"]
+    assert MEDICINE.search("preparaty-pri-zabolevaniyah-gorla")
+    assert MEDICINE.search("antibakterialjnye-preparaty-i-antibiotiki")
+    assert not MEDICINE.search("tovary-po-uhodu-dlya-volos")
+
+
+def test_first_visit_takes_one_page(tmp_path):
+    assert run(tmp_path, {"new": 5, "known": 2}, ["new", "known"], first_visit={"new"}) == [
+        ("new", 1), ("known", 1), ("known", 2)]
+
+
+def test_visits_before_today_ignore_today(tmp_path):
+    run(tmp_path, {"a": 1}, ["a"])
+    assert last_visits(tmp_path, "astana", before=DT) == {}
