@@ -14,7 +14,7 @@ ol{list-style:none;margin:0;padding:0;display:grid;gap:8px;align-content:start}l
 li>b:first-child{grid-row:span 2;width:26px;height:26px;border-radius:50%;background:var(--acc);color:var(--s);display:grid;place-items:center;font-size:14px}
 li a{color:var(--ink);font-weight:600;text-decoration:none}li a:hover{text-decoration:underline}.p{font-weight:700;white-space:nowrap;text-align:right}.d,.a{color:var(--ink2);font-size:13px}.d{text-align:right;white-space:nowrap}.tag{grid-column:2/-1;font-size:13px;color:var(--acc)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.chips button{border-radius:999px;padding:5px 12px;font-size:14px}.chips span{color:var(--ink2)}
-.stop{grid-column:2/-1;border-top:1px solid var(--grid);padding-top:6px;margin-top:4px}.stop ul{margin:2px 0 0;padding:0;list-style:none;font-size:13px}.stop ul li{all:unset;display:flex;justify-content:space-between;gap:12px;color:var(--ink2)}.stop ul span:last-child{white-space:nowrap}li.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}li.trip{cursor:pointer}.miss{grid-column:2/-1;font-size:13px;color:var(--bad)}
+.stop{grid-column:2/-1;border-top:1px solid var(--grid);padding-top:6px;margin-top:4px}.stop ul{margin:2px 0 0;padding:0;list-style:none;font-size:13px}.stop ul li{all:unset;display:flex;justify-content:space-between;gap:12px;color:var(--ink2)}.stop ul span:last-child{white-space:nowrap}li.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}li.trip{cursor:pointer}.go{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--ink2);margin-top:8px}li .go a{color:var(--acc);border:1px solid var(--grid);border-radius:8px;padding:6px 12px;font-size:14px}.miss{grid-column:2/-1;font-size:13px;color:var(--bad)}
 .note{color:var(--ink2);font-size:13px;margin:12px 0 0}
 .pin{background:#1b64be;color:#fff;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;font:700 13px system-ui;box-shadow:0 1px 4px #0006}.me{background:#dc3c3d;border:3px solid #fff;border-radius:50%;box-shadow:0 1px 4px #0006}
 </style>
@@ -45,7 +45,7 @@ function update(){
  const one=sorted.find(p=>p.stops.length===1&&p.found===w.length);
  $("l").replaceChildren(...shown.map((p,n)=>card(p,n,w,one)));
  const ds=w.map(d=>d.seen),odd=w.reduce((a,d)=>a+d.odd,0),when=ds.length?new Date(Math.min(...ds)).toLocaleString("en-GB",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"";
- $("n").textContent=list.length?`${chosen?"":"Showing the middle of the city: click the map where you are. "}Compared ${new Set(w.flatMap(d=>[...d.offers.keys()])).size} pharmacies, one and two stops. Prices seen from ${when}; check them on i-teka before you go. Distances are straight lines, there and back. `+(odd?`Left out ${odd} price(s) that look like typing errors or a single sachet.`:""):"";
+ $("n").textContent=list.length?`${chosen?"":"Showing the middle of the city: click the map where you are. "}Compared ${new Set(w.flatMap(d=>[...d.offers.keys()])).size} pharmacies, one and two stops. Prices seen from ${when}; check them on i-teka before you go. Distances are straight lines, there and back; by road it can be up to twice as far, so check the route in 2GIS or Yandex (that sends them your chosen location). `+(odd?`Left out ${odd} price(s) that look like typing errors or a single sachet.`:""):"";
  drawMap(true)}
 function card(p,n,w,one){
  const li=el("li",null,"trip");li.tabIndex=0;const pick=()=>{open=n;drawMap(true)};li.onclick=pick;li.onkeydown=e=>{if(e.key==="Enter")pick()};
@@ -54,6 +54,7 @@ function card(p,n,w,one){
  const miss=w.filter(d=>!p.stops.some(s=>d.offers.has(s)));if(miss.length)li.append(el("div","Not found here: "+miss.map(d=>d.name).join(", "),"miss"));
  p.stops.forEach(s=>{const box=el("div",null,"stop"),a=el("a",PH[s].name);a.href=`https://i-teka.kz/${D.city}/apteka/${PH[s].slug}`;a.target="_blank";a.rel="noopener";a.onclick=e=>e.stopPropagation();box.append(a,el("div",PH[s].address,"a"));
   const ul=el("ul");w.forEach(d=>{const here=d.offers.get(s);if(here==null)return;const other=p.stops.find(x=>x!==s),there=other==null?Infinity:d.offers.get(other)??Infinity;if(here>there||(here===there&&s!==p.stops[0]))return;const r=el("li");r.append(el("span",d.name),el("span",tg(here)));ul.append(r)});box.append(ul);li.append(box)});
+ const go=el("div",null,"go");go.append(el("span","Open route in"));for(const[name,url]of Object.entries(routeLinks([me,...p.stops.map(s=>PH[s].at)],D.city))){const a=el("a",name);a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.onclick=e=>e.stopPropagation();go.append(a)}li.append(go);
  return li}
 function drawMap(fit){layer.clearLayers();[...$("l").children].forEach((c,i)=>c.classList.toggle("on",i===open));const p=shown[open];if(!p)return;
  const on=new Set(shown.flatMap(x=>x.stops));on.forEach(s=>{if(!p.stops.includes(s))L.circleMarker(PH[s].at,{radius:5,stroke:false,fillColor:"#666",fillOpacity:.7}).bindTooltip(el("div",PH[s].name)).addTo(layer)});

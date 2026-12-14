@@ -1,6 +1,6 @@
 // Run: node --test tests/plan.test.js   (pytest runs it too, see test_finder.py)
 const test = require("node:test"), assert = require("node:assert");
-const { km, plans, best } = require("../src/iteka/plan.js");
+const { km, plans, best, routeLinks } = require("../src/iteka/plan.js");
 
 const home = [51.15, 71.43];
 const at = (kmNorth) => ({ at: [51.15 + kmNorth / 111.32, 71.43] });
@@ -36,6 +36,14 @@ test("the shown trips are different, and one has a single stop", () => {
   const pairs = shown.filter((p) => p.stops.length === 2).flatMap((p) => p.stops);
   assert.equal(new Set(pairs).size, pairs.length);
   assert.ok(shown.some((p) => p.stops.length === 1));
+});
+
+test("route links: each map has its own coordinate order", () => {
+  const links = routeLinks([[51.16, 71.47], [51.1409, 71.4505]], "astana");
+  assert.equal(decodeURIComponent(links["2GIS"]),
+    "https://2gis.kz/astana/directions/points/71.470000,51.160000|71.450500,51.140900");
+  assert.equal(links["Yandex Maps"],
+    "https://yandex.kz/maps/?rtext=51.160000,71.470000~51.140900,71.450500");
 });
 
 test("same result as trying everything by hand, on 200 random lists", () => {

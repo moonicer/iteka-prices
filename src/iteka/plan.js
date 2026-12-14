@@ -59,4 +59,19 @@ function best(sorted, n) {
   return out;
 }
 
-if (typeof module !== "undefined") module.exports = { km, plans, best };
+// Links that open home -> stop(s) as a route. Checked by hand on 2026-12-14.
+// Mind the order: 2GIS wants longitude first, Yandex latitude first.
+// 2GIS needs the city in the link, or it shows the map of Almaty. Only cities
+// whose name in the link was checked are listed.
+const IN_2GIS = ["astana", "almaty"];
+function routeLinks(points, city) {
+  const n = (x) => x.toFixed(6);
+  return {
+    "2GIS": "https://2gis.kz/" + (IN_2GIS.includes(city) ? city + "/" : "") + "directions/points/" +
+      encodeURIComponent(points.map((p) => `${n(p[1])},${n(p[0])}`).join("|")),
+    "Yandex Maps": "https://yandex.kz/maps/?rtext=" +
+      points.map((p) => `${n(p[0])},${n(p[1])}`).join("~"),
+  };
+}
+
+if (typeof module !== "undefined") module.exports = { km, plans, best, routeLinks };

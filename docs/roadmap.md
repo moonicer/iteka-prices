@@ -40,7 +40,8 @@ is photographed or typed in by hand.
    - **One trip for the whole list** (`finder.py`, `plan.js`, done): the best
      one-stop and two-stop trips for a list of medicines, with price, distance
      and the extra stop in one ranking. 40 medicines (`basket.py`), collected
-     from every pharmacy daily;
+     from every pharmacy daily. Each trip opens as a route in 2GIS or Yandex
+     Maps. Next: rank by road distance, which can be twice the straight line;
    - price of the same basket by district, and which areas pay more;
    - "pharmacy deserts": distance to the nearest pharmacy, and to the nearest
      one that has a given medicine;
