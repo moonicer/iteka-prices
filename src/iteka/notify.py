@@ -139,6 +139,7 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("setup", help="connect a bot (once)")
     sub.add_parser("test", help="send a test message")
+    sub.add_parser("send", help="send one line of text").add_argument("text")
     sub.add_parser("check", help="warn if today's run has not finished")
     night = sub.add_parser("night", help="report one nightly run")
     night.add_argument("--dt", required=True)
@@ -157,6 +158,8 @@ def main() -> None:
         token, chat = creds
         if args.cmd == "test":
             call(token, "sendMessage", chat_id=chat, text="iteka: test message")
+        elif args.cmd == "send":
+            call(token, "sendMessage", chat_id=chat, text=args.text)
         elif args.cmd == "check":
             description = call(token, "getMyShortDescription")["short_description"]
             text = check_text(description, datetime.now(KZ_TZ).date())
@@ -172,7 +175,7 @@ def main() -> None:
                  text=night_text(data_dir, args.dt, args.code, args.attempt))
     except TelegramError as e:
         log.error("Telegram: %s", e)
-        if args.cmd != "night":  # a lost message must not fail the crawl
+        if args.cmd not in ("night", "send"):  # a lost message must not fail the crawl
             raise SystemExit(1)
 
 

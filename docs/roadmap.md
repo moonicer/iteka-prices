@@ -20,6 +20,9 @@ parts written by hand to learn them; the rest is scaffolding.
 - **Pharmacy directory** (`pharmacies.py`): raw pages weekly per city.
 - **Card parser** (`parse.py`) and **silver writer** (`silver.py`): a day of
   category pages to `silver/cards/dt=.../city=.../cards.parquet`.
+- **Drug pages** (`drugs.py`, `scripts/drugs.sh`): price per pharmacy, Astana,
+  after the nightly crawl. The cheapest 60 pharmacies per drug; 2,100 pages a
+  day: the 200 most widely sold drugs daily, the rest about every 17 days.
 
 ## Next
 
@@ -27,23 +30,16 @@ parts written by hand to learn them; the rest is scaffolding.
    address, lat/lon, `data-apteka-id` into `silver/pharmacies/`. This is
    `dim_pharmacy`; the id is the same one drug pages use.
    *You:* the parser, same pattern as the card parser.
-2. **Drug-page crawler** (`drugs.py`): after the category crawl, a nightly
-   time budget (about 6 h, about 2,000 pages). Queue order: new drugs, then
-   drugs whose card price changed, then the longest not visited. The queue is
-   rebuilt each night from silver cards and the drug manifest, so there is no
-   extra state to lose.
-3. **Drug-page parser**: `drug_info` (МНН, form, dosage, Rx, photo URL),
+2. **Drug-page parser**: `drug_info` (МНН, form, dosage, Rx, photo URL),
    `drug_offers` (one row per pharmacy and price), `drug_chart` (the site's
    own weekly averages, kept separate). JSON-LD is parsed with `json.loads`.
    *You:* the parser, with fixtures and tests prepared.
-4. **Watchlist**: every pharmacy page (`?page=N`) for about 200 popular drugs,
-   weekly.
-5. **Photos**: once per drug into `images/{drug_id}/`, after checking the
+3. **Photos**: once per drug into `images/{drug_id}/`, after checking the
    robots.txt of `assets.i-teka.kz`. Kept private: they belong to the site.
-6. **dbt + DuckDB**: staging, `fct_drug_daily`, `fct_offer_daily`,
+4. **dbt + DuckDB**: staging, `fct_drug_daily`, `fct_offer_daily`,
    `dim_drug`, `dim_pharmacy`, price-change detection, dbt tests.
    *You:* the marts after the first staging model.
-7. **Streamlit dashboard**, then **ML** (after 4 to 6 weeks of history), then
+5. **Streamlit dashboard**, then **ML** (after 4 to 6 weeks of history), then
    the **LLM assistant** with FastAPI and Docker.
 
 ## Later: "cheapest nearby" Telegram bot
@@ -51,11 +47,10 @@ parts written by hand to learn them; the rest is scaffolding.
 You send a drug name and your location; the bot lists the cheapest pharmacies
 near you with price, distance, address and when the price was seen.
 
-Needs steps 1 to 4 first: category cards only have one price per drug, not
-which pharmacy has it. `dim_pharmacy` gives the coordinates (step 1) and
-`drug_offers` the price per pharmacy (steps 2 and 3). Every pharmacy page of
-every drug is about 45,000 pages, too many per night, so the bot starts with
-the watchlist drugs (step 4).
+Needs steps 1 and 2 first: `dim_pharmacy` gives the coordinates and
+`drug_offers` the price per pharmacy. The raw pages for both are being
+collected. Start with the 200 drugs refreshed every day: other prices can be
+two weeks old.
 
 - **A separate bot** from the alert bot, with its own token.
 - **Finds prices, gives no medical advice**: it never suggests a drug or a

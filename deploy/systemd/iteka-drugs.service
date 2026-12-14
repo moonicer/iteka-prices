@@ -1,0 +1,17 @@
+# Drug pages after the nightly crawl. Started only by iteka-drugs.timer.
+# Install: same commands as in iteka-nightly.service, with iteka-drugs.*
+
+[Unit]
+Description=iteka-prices drug pages (price per pharmacy)
+Wants=network-online.target
+After=network-online.target seaweedfs-s3.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/iteka-prices
+Environment=HOME=/home/ubuntu
+ExecStart=/home/ubuntu/iteka-prices/scripts/drugs.sh
+TimeoutStartSec=20h
+Nice=10

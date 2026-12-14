@@ -92,7 +92,20 @@ Cities: JSON inside `citySelector({...})` in `<body x-data>`, fields `id`, `name
   pharmacy of every drug. Median drug: 5 pharmacies; 1,133 drugs are in more
   than 200.
 
-## 8. Open questions
+## 8. Pharmacy offers (2026-12-14, Смекта, 377 offers)
+- The default order is `date1` (last updated): it reshuffles between requests,
+  so `?page=1` and `?page=2` can overlap. `?sort=price1` is cheapest first,
+  then `&page=N`. (The site's own links say `?sort=price1?page=2`.) Not
+  disallowed by robots.txt.
+- The first 5 offers on page 1 are pinned whatever the order; the other 15
+  follow the sort.
+- Each offer says how old its price is ("Обновлено: 5 мин. назад").
+- The cheapest offers can be typing errors or a price per sachet: 250 to 300
+  when the rest start at 2,100.
+- A pharmacy page (`/apteka/{slug}`) shows only 10 popular drugs, without
+  prices. Its full list is behind a search, which we do not use.
+
+## 9. Open questions
 - How the card `drugPrice` is computed (average, a default pharmacy, or
   stale?). Compare cards with JSON-LD across many drugs once drug pages are
   collected.

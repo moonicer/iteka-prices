@@ -1,0 +1,11 @@
+# Checks every hour whether drug pages are due; drugs.sh decides.
+
+[Unit]
+Description=Start the iteka-prices drug pages when the nightly crawl is done
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
