@@ -14,6 +14,9 @@ Persistent=true
 # down, so also start after every boot: nightly.sh exits at once if tonight's
 # run is finished, and otherwise resumes it.
 OnBootSec=2min
+# The same check an hour after each run ends, for when only the job died (out
+# of memory, failed upload) and the VM stayed up.
+OnUnitInactiveSec=1h
 
 [Install]
 WantedBy=timers.target

@@ -70,18 +70,16 @@ repeating work. Every new job (drug pages, parsers, dbt) follows these rules:
 - **State on disk, not in memory**: saved pages, `crawl.json`, `.done` files.
 - **A block is final for the day**: no restart may retry after a 403/CAPTCHA.
 
-Have: resume after a reboot, repair of damaged files, Sunday catch-up.
+Have: resume after a reboot, hourly retry of an unfinished night (at most 10
+attempts a day), repair of damaged files, Sunday catch-up.
 
 Missing, in this order:
 
-1. **Retry without a reboot**: if only the job dies (killed, out of memory,
-   failed upload), nothing restarts it until the next boot. Let the timer
-   check again every hour; a finished night exits at once.
-2. **Alert from outside the VM**: a VM that is off cannot report itself. The
+1. **Alert from outside the VM**: a VM that is off cannot report itself. The
    job pings an external monitor when done; no ping by a set hour = message.
-3. **Restore from S3**: rebuild `data/` on a new VM from the bucket. Raw
+2. **Restore from S3**: rebuild `data/` on a new VM from the bucket. Raw
    pages and `crawl.json` are there; the `.done` files are not uploaded yet.
-4. **An orchestrator (Dagster or Prefect)**, once dbt and several dependent
+3. **An orchestrator (Dagster or Prefect)**, once dbt and several dependent
    jobs exist. Not now: for one job it adds a server and a database on the
    same VM, and would go down with it.
 

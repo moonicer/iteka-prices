@@ -21,11 +21,14 @@
 # in red. A stop (2: blocked, CAPTCHA, too many errors) ends the whole night:
 # the site wants us gone, not just from one city.
 #
-# After a crash: the timer starts this script at every boot too. A finished
-# night leaves data/state/nightly-DT.done, and then there is nothing to do. No
-# such file: the same cities run again, and pages already on disk are not
-# fetched again, so the night continues where it broke. A blocked night (2)
-# also counts as finished: a reboot must not be a way around a block.
+# After a crash: the timer also starts this script at every boot and an hour
+# after each run ends. A finished night leaves data/state/nightly-DT.done, and
+# then there is nothing to do. No such file: the same cities run again, and
+# pages already on disk are not fetched again, so the night continues where it
+# broke. A blocked night (2)
+# also counts as finished, at once: no retry may be a way around a block. A
+# crawler that died is not finished, so the next start continues it, at most
+# MAX_ATTEMPTS times a day: a bug that always crashes must not loop all day.
 #
 # By hand: CITIES="almaty" scripts/nightly.sh --max-categories 1
 # With CITIES or arguments it ignores and does not write the .done file.
@@ -53,13 +56,24 @@ if [ -n "${CITIES:-}" ] || [ $# -gt 0 ]; then manual=1; fi
 DONE="data/state/nightly-$DT.done"
 if [ "$manual" -eq 0 ]; then
     if [ -e "$DONE" ]; then
-        echo "nightly: dt=$DT already finished, nothing to do"
-        exit 0
+        # Same exit code as the run itself, so a bad night stays red.
+        code="$(cat "$DONE")"
+        echo "nightly: dt=$DT already finished (exit code $code), nothing to do"
+        exit "${code:-0}"
     fi
     if [ "$(kz +%-H)" -lt 3 ]; then
         echo "nightly: before 03:00, the timer will start tonight's run"
         exit 0
     fi
+    MAX_ATTEMPTS=10
+    ATTEMPTS="data/state/nightly-$DT.attempts"
+    attempt=$(( $(cat "$ATTEMPTS" 2>/dev/null || echo 0) + 1 ))
+    if [ "$attempt" -gt "$MAX_ATTEMPTS" ]; then
+        echo "nightly: dt=$DT still unfinished after $MAX_ATTEMPTS attempts, giving up"
+        exit 1
+    fi
+    echo "$attempt" > "$ATTEMPTS"
+    echo "nightly: attempt $attempt of $MAX_ATTEMPTS"
 fi
 
 CITIES="${CITIES:-$(py iteka.cities --dt "$DT")}"
@@ -70,7 +84,12 @@ fi
 DAILY="astana"
 echo "nightly: dt=$DT, commit $(git rev-parse --short HEAD), cities: $CITIES"
 
+finish() {  # $1 = exit code; after this, nothing restarts tonight's run
+    [ "$manual" -eq 0 ] && echo "$1" > "$DONE"
+}
+
 worst=0
+unfinished=0  # 1 = something died or failed that a retry can fix
 for city in $CITIES; do
     # A run resumed late in the day must not eat into the next one. Cities left
     # out here are picked up by Sunday's catch-up night.
@@ -85,17 +104,27 @@ for city in $CITIES; do
     py iteka.snapshot "$@"
     crawl=$?
     echo "nightly: $city crawl exit code $crawl"
-    [ "$crawl" -gt "$worst" ] && worst=$crawl
 
     # Pharmacy directory: weekly. Rotated cities are visited once a week
     # anyway, so every visit; Astana on Mondays; any city with none yet now.
-    # Its exit code is only logged: a missing directory must not mark the
-    # night's price data as failed.
+    # Gaps here are only logged: a missing directory must not mark the night's
+    # price data as failed. A block (2) counts like a block anywhere else.
     if [ "$crawl" -ne 2 ] && { [ "$city" != "$DAILY" ] ||
             [ "$(kz -d "$DT" +%u)" = 1 ] ||
             ! compgen -G "data/raw/dt=*/city=$city/pharmacies" >/dev/null; }; then
         py iteka.pharmacies
-        echo "nightly: $city pharmacies exit code $?"
+        pharmacies=$?
+        echo "nightly: $city pharmacies exit code $pharmacies"
+        [ "$pharmacies" -eq 2 ] && crawl=2
+    fi
+
+    [ "$crawl" -gt "$worst" ] && worst=$crawl
+    if [ "$crawl" -eq 2 ]; then
+        finish 2  # now, not at the end: the upload below may still fail
+    elif [ "$manual" -eq 0 ] && [ ! -e "data/raw/dt=$DT/city=$city/crawl.json" ]; then
+        # crawl.json is written when a crawl reaches the end, gaps or not.
+        echo "nightly: $city crawl did not reach the end, will retry"
+        unfinished=1
     fi
 
     # Upload whatever was saved, even after a stop: those pages are real.
@@ -115,7 +144,9 @@ for city in $CITIES; do
     if compgen -G "data/raw/dt=$DT/city=$city/category=*" >/dev/null; then
         if py iteka.silver --dt "$DT"; then
             py iteka.storage upload --dt "$DT" --layer silver/cards
-            echo "nightly: $city silver upload exit code $?"
+            upload=$?
+            echo "nightly: $city silver upload exit code $upload"
+            [ "$upload" -ne 0 ] && unfinished=1
         else
             echo "nightly: $city silver build FAILED, raw is safe in S3"
             [ "$worst" -lt 1 ] && worst=1
@@ -128,5 +159,10 @@ for city in $CITIES; do
     fi
 done
 
-[ "$manual" -eq 0 ] && echo "$worst" > "$DONE"
+if [ "$worst" -ne 2 ] && [ "$unfinished" -eq 1 ]; then
+    echo "nightly: dt=$DT not finished, the timer will try again in about an hour"
+    [ "$worst" -eq 0 ] && worst=1
+else
+    finish "$worst"
+fi
 exit "$worst"
