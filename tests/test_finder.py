@@ -1,4 +1,9 @@
+import shutil
+import subprocess
 from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
 
 from iteka.basket import SLUGS
 from iteka.finder import clean, km, load
@@ -53,6 +58,14 @@ def test_load_joins_names_and_offers(tmp_path):
     build_day(tmp_path, DT, CITY)
     write_parquet([{"slug": "smekta", "name": "Смекта"}],
                   tmp_path / "silver" / "cards" / f"dt={DT}" / f"city={CITY}" / "cards.parquet")
-    [drug] = load(tmp_path, CITY, ["smekta", "not-sold"])
+    [drug], [pharmacy] = load(tmp_path, CITY, ["smekta", "not-sold"])
     assert drug["name"] == "Смекта" and drug["seen"] == 1797310800000
-    assert drug["offers"][0][4] == 2400
+    assert drug["offers"] == [[0, 2400]] and pharmacy[2:4] == [51.17, 71.42]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+def test_trip_planner():
+    script = Path(__file__).with_name("plan.test.js")
+    done = subprocess.run(["node", "--test", str(script)], capture_output=True, text=True,
+                          encoding="utf-8")
+    assert done.returncode == 0, done.stdout

@@ -1,11 +1,12 @@
-"""Build the "5 best pharmacies" page: price and distance in one ranking.
+"""Build the "one trip" page: where to buy a whole list of medicines.
 
-i-teka sorts by price OR by distance. This page adds them up: every kilometre
-costs as many tenge as you say it is worth to you, and the 5 pharmacies with
-the lowest total win. One number to choose instead of two lists to compare.
+i-teka sorts one medicine by price OR by distance. This page takes a list and
+finds the best trips: everything in one pharmacy, or two stops if the second
+one saves enough. Price, distance and the extra stop are added up in tenge.
 
-This module picks and cleans the offers; finder.html does the ranking in the
-browser, so your location never leaves your computer.
+This module picks and cleans the offers; plan.js finds the trips and
+finder.html shows them, in the browser, so your location and your list of
+medicines never leave your computer.
 
 Cleaning:
 - one offer per pharmacy, the newest one;
@@ -25,12 +26,13 @@ from statistics import median
 
 import duckdb
 
-from iteka.basket import SLUGS
+from iteka.basket import BASKET
 from iteka.config import load_settings
 
 log = logging.getLogger("iteka.finder")
 
 TEMPLATE = Path(__file__).with_name("finder.html")
+PLANNER = Path(__file__).with_name("plan.js")
 LOW, HIGH, MAX_KM = 0.4, 3.0, 40
 
 
@@ -54,16 +56,22 @@ def clean(offers: list[dict]) -> tuple[list[dict], int]:
     return placed, len(newest) - len(normal)
 
 
-def load(data_dir: Path, city: str, slugs: list[str]) -> list[dict]:
-    """Per drug: name, when the prices were seen, and its usable offers."""
+def load(data_dir: Path, city: str, slugs: list[str]) -> tuple[list[dict], list[list]]:
+    """Drugs, each with [pharmacy number, price] offers, and the pharmacies."""
     silver = data_dir / "silver"
     offers = sorted(str(p) for p in silver.glob(f"offers/dt=*/city={city}/offers.parquet"))
     cards = sorted(str(p) for p in silver.glob(f"cards/dt=*/city={city}/cards.parquet"))
     if not offers or not cards:
-        return []
+        return [], []
     names = dict(duckdb.execute("select slug, any_value(name) from read_parquet(?) group by 1",
                                 [cards[-1]]).fetchall())
-    drugs = []
+    drugs: list[dict] = []
+    pharmacies: dict[str, tuple[int, list]] = {}  # id -> (number, fields)
+
+    def number(o: dict) -> int:
+        fields = [o["name"], o["address"], o["lat"], o["lon"], o["slug"]]
+        return pharmacies.setdefault(o["pharmacy_id"], (len(pharmacies), fields))[0]
+
     for slug in slugs:
         # Only the newest day that has this drug: prices of two days don't mix.
         found = duckdb.execute(
@@ -77,21 +85,26 @@ def load(data_dir: Path, city: str, slugs: list[str]) -> list[dict]:
             drugs.append({
                 "slug": slug, "name": names.get(slug, slug), "odd": odd,
                 "seen": max(o["fetched_at"] for o in good),  # ms since 1970, UTC
-                "offers": [[o["name"], o["address"], o["lat"], o["lon"], o["price_kzt"], o["slug"]]
-                           for o in good]})
-    return drugs
+                "offers": [[number(o), o["price_kzt"]] for o in good]})
+    return drugs, [fields for _, fields in pharmacies.values()]
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     s = load_settings()
-    drugs = load(s.data_dir, s.city, SLUGS)
+    group_of = {slug: group for group, slugs in BASKET.items() for slug in slugs}
+    drugs, pharmacies = load(s.data_dir, s.city, list(group_of))
     if not drugs:
         raise SystemExit("no offers yet: run iteka.drugs and iteka.tables first")
-    data = json.dumps({"city": s.city, "drugs": drugs}, ensure_ascii=False).replace("</", "<\\/")
+    for d in drugs:
+        d["group"] = group_of[d["slug"]]
+    data = json.dumps({"city": s.city, "drugs": drugs, "pharmacies": pharmacies},
+                      ensure_ascii=False).replace("</", "<\\/")
+    page = TEMPLATE.read_text(encoding="utf-8")
+    page = page.replace("__PLANNER__", PLANNER.read_text(encoding="utf-8"))
     out = s.data_dir / "browse" / "finder.html"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(TEMPLATE.read_text(encoding="utf-8").replace("__DATA__", data), encoding="utf-8")
+    out.write_text(page.replace("__DATA__", data), encoding="utf-8")
     log.info("%s: %d drugs, %d offers", out, len(drugs), sum(len(d["offers"]) for d in drugs))
 
 

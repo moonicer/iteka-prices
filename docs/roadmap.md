@@ -37,19 +37,24 @@ together. No chatbot for now. Everything comes from the site by itself; nothing
 is photographed or typed in by hand.
 
 1. **Maps (geospatial)**, from the first drug pages on:
-   - **5 best pharmacies** (`finder.py`, done): price plus distance as one
-     ranking, for the basket of 40 medicines (`basket.py`) collected from every
-     pharmacy daily. Next: a whole shopping list in one trip;
+   - **One trip for the whole list** (`finder.py`, `plan.js`, done): the best
+     one-stop and two-stop trips for a list of medicines, with price, distance
+     and the extra stop in one ranking. 40 medicines (`basket.py`), collected
+     from every pharmacy daily;
    - price of the same basket by district, and which areas pay more;
-   - distance to the nearest pharmacy, and areas with few pharmacies;
+   - "pharmacy deserts": distance to the nearest pharmacy, and to the nearest
+     one that has a given medicine;
    - do pharmacies close to each other have lower prices? (spatial statistics)
    - bad coordinates found and excluded (about 1 in 35 in Astana).
 2. **Time series**, weekly now, daily from 4 to 6 weeks of own data:
    - price index by category; which drugs rise faster than others;
    - unusual jumps and typing errors (10 tenge instead of 3,555);
    - early sign of a shortage: pharmacies that sell a drug drop week by week;
+     and "back in stock" messages on Telegram when a rare one returns;
    - forecast against a simple baseline, tested walk-forward.
 3. **Photos and LLM engineering**, without a chatbot:
+   - same active ingredient, form and dose, sorted by price: shown as a fact to
+     discuss with a doctor or pharmacist, never as "take this instead";
    - a vision model reads name, dose and pack size from the box photo; the
      catalog already has the right answer, so accuracy is measured for free;
    - an LLM turns leaflets into fields (age limit, pregnancy, storage), checked
@@ -57,6 +62,12 @@ is photographed or typed in by hand.
    - drugs with similar names but different active ingredients.
 4. **dbt + DuckDB** under all of it, with tests; then a **Streamlit** dashboard
    with the map, the price index and the alerts.
+
+Ideas we cannot do, because the site shows prices and who has a drug, not
+sales, stock amounts or expiry dates: demand forecasts for pharmacies, a market
+for expiring stock, and an outbreak radar from sales (a price or availability
+version is possible, but it would be weak evidence). Price benchmarking for a
+pharmacy is possible, with i-teka's consent first.
 
 An assistant on top of these tables stays possible later, if there is a need.
 Later, too: medical services (`/meduslugi`) for a "cost of care" map, clinics

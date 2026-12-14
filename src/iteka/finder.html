@@ -1,54 +1,69 @@
 <!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>5 best pharmacies</title>
+<title>One trip for the whole list</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-:root{color-scheme:light dark;--bg:#f9f9f9;--s:#fff;--ink:#191919;--ink2:#666;--grid:#e0e0e0;--acc:#1b64be}
-@media(prefers-color-scheme:dark){:root{--bg:#0b0b0b;--s:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--acc:#6aabf1}}
+:root{color-scheme:light dark;--bg:#f9f9f9;--s:#fff;--ink:#191919;--ink2:#666;--grid:#e0e0e0;--acc:#1b64be;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0b0b;--s:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--acc:#6aabf1;--bad:#ff9a8f}}
 *{box-sizing:border-box}body{margin:0 auto;padding:16px;max-width:1120px;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
 h1{font-size:20px;margin:0 0 12px}.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin-bottom:12px}
 label{display:block;color:var(--ink2);font-size:13px}select,button{font:inherit;padding:8px 10px;border:1px solid var(--grid);border-radius:8px;background:var(--s);color:var(--ink)}
-select{max-width:min(360px,90vw)}button{cursor:pointer}input[type=range]{width:220px;max-width:80vw;accent-color:var(--acc)}
-.main{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:14px}@media(max-width:760px){.main{grid-template-columns:1fr}#m{order:-1;height:300px!important}}
+select{width:360px;max-width:100%}.bar>div{min-width:0;max-width:100%}.chips button{max-width:100%;overflow-wrap:anywhere;text-align:left}button{cursor:pointer}input[type=range]{width:220px;max-width:80vw;accent-color:var(--acc)}
+.main{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:14px}@media(max-width:760px){.main{grid-template-columns:minmax(0,1fr)}#m{order:-1;height:300px!important}}
 #m{height:540px;border-radius:10px;border:1px solid var(--grid);z-index:0}
 ol{list-style:none;margin:0;padding:0;display:grid;gap:8px;align-content:start}li{background:var(--s);border:1px solid var(--grid);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:28px 1fr auto;gap:2px 10px}
 li>b:first-child{grid-row:span 2;width:26px;height:26px;border-radius:50%;background:var(--acc);color:var(--s);display:grid;place-items:center;font-size:14px}
 li a{color:var(--ink);font-weight:600;text-decoration:none}li a:hover{text-decoration:underline}.p{font-weight:700;white-space:nowrap;text-align:right}.d,.a{color:var(--ink2);font-size:13px}.d{text-align:right;white-space:nowrap}.tag{grid-column:2/-1;font-size:13px;color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.chips button{border-radius:999px;padding:5px 12px;font-size:14px}.chips span{color:var(--ink2)}
+.stop{grid-column:2/-1;border-top:1px solid var(--grid);padding-top:6px;margin-top:4px}.stop ul{margin:2px 0 0;padding:0;list-style:none;font-size:13px}.stop ul li{all:unset;display:flex;justify-content:space-between;gap:12px;color:var(--ink2)}.stop ul span:last-child{white-space:nowrap}li.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}li.trip{cursor:pointer}.miss{grid-column:2/-1;font-size:13px;color:var(--bad)}
 .note{color:var(--ink2);font-size:13px;margin:12px 0 0}
 .pin{background:#1b64be;color:#fff;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;font:700 13px system-ui;box-shadow:0 1px 4px #0006}.me{background:#dc3c3d;border:3px solid #fff;border-radius:50%;box-shadow:0 1px 4px #0006}
 </style>
-<h1>5 best pharmacies: price and distance together</h1>
-<div class="bar"><div><label for="d">Medicine</label><select id="d"></select></div>
+<h1>One trip for the whole list</h1>
+<div class="bar"><div><label for="d">Add a medicine</label><select id="d"></select></div>
 <div><label for="r">Going 1 km farther must save me at least <b id="rv"></b></label><input id="r" type="range" min="0" max="500" step="25" value="100"></div>
+<div><label for="e">A second stop must save me at least <b id="ev"></b></label><input id="e" type="range" min="0" max="2000" step="100" value="300"></div>
 <button id="loc" type="button">Use my location</button></div>
+<div id="chips" class="chips" aria-label="Your list"></div>
 <div class="main"><ol id="l" aria-live="polite"></ol><div id="m"></div></div><p class="note" id="n"></p>
 <script>
-const D=__DATA__,$=i=>document.getElementById(i),tg=n=>Math.round(n).toLocaleString("ru-RU")+" ₸",dist=k=>k<1?Math.round(k*100)*10+" m":k.toFixed(1)+" km";
-const km=(a,b,c,d)=>111.32*Math.hypot(a-c,(b-d)*Math.cos(a*Math.PI/180));
+__PLANNER__
+const D=__DATA__,$=i=>document.getElementById(i),tg=n=>Math.round(n).toLocaleString("ru-RU")+" ₸",dist=k=>k<.95?Math.round(k*100)*10+" m":k.toFixed(1)+" km";
+const PH=D.pharmacies.map(p=>({name:p[0],address:p[1],at:[p[2],p[3]],slug:p[4]}));
+D.drugs.forEach(d=>d.offers=new Map(d.offers));
 const mid=a=>a.slice().sort((x,y)=>x-y)[a.length>>1];
-const all=D.drugs[0].offers;let me=[mid(all.map(o=>o[2])),mid(all.map(o=>o[3]))],chosen=false;
-for(const[i,d]of D.drugs.entries())$("d").add(new Option(d.name,i));
+let me=[mid(PH.map(p=>p.at[0])),mid(PH.map(p=>p.at[1]))],chosen=false,list=[0],shown=[],open=0;
+const groups={};$("d").add(new Option("Choose…",""));
+D.drugs.forEach((d,i)=>{if(!groups[d.group]){groups[d.group]=document.createElement("optgroup");groups[d.group].label=d.group;$("d").append(groups[d.group])}groups[d.group].append(new Option(d.name,i))});
 const m=L.map("m").setView(me,12);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"© OpenStreetMap contributors"}).addTo(m);
-const dots=L.layerGroup().addTo(m),pins=L.layerGroup().addTo(m);
+const layer=L.layerGroup().addTo(m);
 const you=L.marker(me,{draggable:true,zIndexOffset:1000,icon:L.divIcon({className:"me",iconSize:[20,20]})}).addTo(m).bindTooltip("You are here: drag me, or click the map");
 function el(t,x,c){const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e}
-function draw(fit){
- const d=D.drugs[$("d").value],rate=+$("r").value;$("rv").textContent=tg(rate);
- const v=d.offers.map(o=>({n:o[0],a:o[1],at:[o[2],o[3]],p:o[4],s:o[5],k:km(me[0],me[1],o[2],o[3])}));
- v.forEach(o=>o.t=o.p+rate*o.k);v.sort((a,b)=>a.t-b.t||a.k-b.k);
- const top=v.slice(0,5),low=Math.min(...v.map(o=>o.p)),near=v.reduce((a,b)=>b.k<a.k?b:a);
- dots.clearLayers();pins.clearLayers();
- v.slice(5).forEach(o=>L.circleMarker(o.at,{radius:4,stroke:false,fillColor:"#666",fillOpacity:.6}).bindTooltip(el("div",`${o.n}: ${tg(o.p)}, ${dist(o.k)}`)).addTo(dots));
- $("l").replaceChildren(...top.map((o,i)=>{const li=el("li"),a=el("a",o.n);a.href=`https://i-teka.kz/${D.city}/apteka/${o.s}`;a.target="_blank";a.rel="noopener";const h=el("div");h.append(a);
-  li.append(el("b",i+1),h,el("div",tg(o.p),"p"),el("div",o.a,"a"),el("div",dist(o.k),"d"));
-  const tag=[];if(o.p===low)tag.push("lowest price");if(o===near)tag.push("nearest");else if(o.p<near.p)tag.push(`${tg(near.p-o.p)} cheaper than the nearest, ${dist(o.k-near.k)} farther`);
-  if(tag.length)li.append(el("div",tag.join(" · "),"tag"));
-  L.marker(o.at,{icon:L.divIcon({className:"pin",html:String(i+1),iconSize:[26,26]}),zIndexOffset:500-i}).bindTooltip(el("div",`${o.n}: ${tg(o.p)}, ${dist(o.k)}`)).addTo(pins);return li}));
- if(fit)m.fitBounds(L.latLngBounds([me,...top.map(o=>o.at)]).pad(.25),{maxZoom:15});
- const when=new Date(d.seen).toLocaleString("en-GB",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});
- $("n").textContent=`${chosen?"":"Showing the middle of the city: click the map where you are. "}Compared ${v.length} pharmacies, prices seen ${when}; check the price on i-teka before you go. Distances are straight lines. `+(d.odd?`Left out ${d.odd} price(s) that look like typing errors or a single sachet.`:"")}
-function move(p){me=p;chosen=true;you.setLatLng(p);draw(true)}
+function update(){
+ const w=list.map(i=>D.drugs[i]),rate=+$("r").value,extra=+$("e").value;$("rv").textContent=tg(rate);$("ev").textContent=tg(extra);
+ $("chips").replaceChildren(...list.map(i=>{const b=el("button",D.drugs[i].name+" ✕");b.type="button";b.setAttribute("aria-label","Remove "+D.drugs[i].name);b.onclick=()=>{list=list.filter(x=>x!==i);update()};return b}),...(list.length?[]:[el("span","Your list is empty: add a medicine.")]));
+ const sorted=list.length?plans(me,PH,w,rate,extra):[];shown=best(sorted,5);open=0;
+ const one=sorted.find(p=>p.stops.length===1&&p.found===w.length);
+ $("l").replaceChildren(...shown.map((p,n)=>card(p,n,w,one)));
+ const ds=w.map(d=>d.seen),odd=w.reduce((a,d)=>a+d.odd,0),when=ds.length?new Date(Math.min(...ds)).toLocaleString("en-GB",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"";
+ $("n").textContent=list.length?`${chosen?"":"Showing the middle of the city: click the map where you are. "}Compared ${new Set(w.flatMap(d=>[...d.offers.keys()])).size} pharmacies, one and two stops. Prices seen from ${when}; check them on i-teka before you go. Distances are straight lines, there and back. `+(odd?`Left out ${odd} price(s) that look like typing errors or a single sachet.`:""):"";
+ drawMap(true)}
+function card(p,n,w,one){
+ const li=el("li",null,"trip");li.tabIndex=0;const pick=()=>{open=n;drawMap(true)};li.onclick=pick;li.onkeydown=e=>{if(e.key==="Enter")pick()};
+ li.append(el("b",n+1),el("div",p.stops.length===1?"One stop":"Two stops"),el("div",tg(p.sum),"p"),el("div","there and back","a"),el("div",dist(p.route),"d"));
+ if(one&&p!==one&&p.stops.length===2&&p.found===w.length){const s=one.sum-p.sum,k=one.route-p.route,a=[];if(s>0)a.push(tg(s)+" cheaper");if(s<0)a.push(tg(-s)+" dearer");if(Math.abs(k)>=.1)a.push(dist(Math.abs(k))+(k>0?" shorter":" longer"));li.append(el("div",a.join(", ")+" than the best single stop","tag"))}
+ const miss=w.filter(d=>!p.stops.some(s=>d.offers.has(s)));if(miss.length)li.append(el("div","Not found here: "+miss.map(d=>d.name).join(", "),"miss"));
+ p.stops.forEach(s=>{const box=el("div",null,"stop"),a=el("a",PH[s].name);a.href=`https://i-teka.kz/${D.city}/apteka/${PH[s].slug}`;a.target="_blank";a.rel="noopener";a.onclick=e=>e.stopPropagation();box.append(a,el("div",PH[s].address,"a"));
+  const ul=el("ul");w.forEach(d=>{const here=d.offers.get(s);if(here==null)return;const other=p.stops.find(x=>x!==s),there=other==null?Infinity:d.offers.get(other)??Infinity;if(here>there||(here===there&&s!==p.stops[0]))return;const r=el("li");r.append(el("span",d.name),el("span",tg(here)));ul.append(r)});box.append(ul);li.append(box)});
+ return li}
+function drawMap(fit){layer.clearLayers();[...$("l").children].forEach((c,i)=>c.classList.toggle("on",i===open));const p=shown[open];if(!p)return;
+ const on=new Set(shown.flatMap(x=>x.stops));on.forEach(s=>{if(!p.stops.includes(s))L.circleMarker(PH[s].at,{radius:5,stroke:false,fillColor:"#666",fillOpacity:.7}).bindTooltip(el("div",PH[s].name)).addTo(layer)});
+ const pts=p.stops.map(s=>PH[s].at);L.polyline([me,...pts,me],{color:"#1b64be",weight:3,dashArray:"6 6"}).addTo(layer);
+ p.stops.forEach((s,i)=>L.marker(PH[s].at,{icon:L.divIcon({className:"pin",html:p.stops.length>1?"AB"[i]:"A",iconSize:[26,26]})}).bindTooltip(el("div",PH[s].name)).addTo(layer));
+ if(fit)m.fitBounds(L.latLngBounds([me,...pts]).pad(.3),{maxZoom:15})}
+function move(p){me=p;chosen=true;you.setLatLng(p);update()}
 m.on("click",e=>move([e.latlng.lat,e.latlng.lng]));you.on("dragend",()=>{const p=you.getLatLng();move([p.lat,p.lng])});
-$("d").oninput=()=>draw(true);$("r").oninput=()=>draw(true);
+$("d").onchange=()=>{const v=$("d").value;if(v!==""&&!list.includes(+v))list.push(+v);$("d").value="";update()};
+let wait;for(const i of["r","e"])$(i).oninput=()=>{$("rv").textContent=tg($("r").value);$("ev").textContent=tg($("e").value);clearTimeout(wait);wait=setTimeout(update,150)};
 $("loc").onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>move([p.coords.latitude,p.coords.longitude]),()=>{$("loc").textContent="No location: click the map"}):0;
-draw(true);
+update();
 </script></html>
