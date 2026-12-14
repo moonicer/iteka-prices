@@ -46,6 +46,27 @@ parts written by hand to learn them; the rest is scaffolding.
 7. **Streamlit dashboard**, then **ML** (after 4 to 6 weeks of history), then
    the **LLM assistant** with FastAPI and Docker.
 
+## Later: "cheapest nearby" Telegram bot
+
+You send a drug name and your location; the bot lists the cheapest pharmacies
+near you with price, distance, address and when the price was seen.
+
+Needs steps 1 to 4 first: category cards only have one price per drug, not
+which pharmacy has it. `dim_pharmacy` gives the coordinates (step 1) and
+`drug_offers` the price per pharmacy (steps 2 and 3). Every pharmacy page of
+every drug is about 45,000 pages, too many per night, so the bot starts with
+the watchlist drugs (step 4).
+
+- **A separate bot** from the alert bot, with its own token.
+- **Finds prices, gives no medical advice**: it never suggests a drug or a
+  substitute.
+- **Always shows the age of a price** and links to the i-teka page.
+- **Hides prices that look like typing errors** (for example 10 tenge instead
+  of 3,555).
+- **Does not store user locations**: used for one answer, then dropped.
+- **Private at first** (you and friends). Ask i-teka before opening it to
+  everyone: it would show their data to the public.
+
 ## Rules for live data
 
 The site changes while we crawl (Astana takes about 3 hours). Measured on
@@ -71,15 +92,14 @@ repeating work. Every new job (drug pages, parsers, dbt) follows these rules:
 - **A block is final for the day**: no restart may retry after a 403/CAPTCHA.
 
 Have: resume after a reboot, hourly retry of an unfinished night (at most 10
-attempts a day), repair of damaged files, Sunday catch-up.
+attempts a day), repair of damaged files, Sunday catch-up, Telegram alerts
+(`notify.py`) with a daily check from GitHub in case the VM is off.
 
 Missing, in this order:
 
-1. **Alert from outside the VM**: a VM that is off cannot report itself. The
-   job pings an external monitor when done; no ping by a set hour = message.
-2. **Restore from S3**: rebuild `data/` on a new VM from the bucket. Raw
+1. **Restore from S3**: rebuild `data/` on a new VM from the bucket. Raw
    pages and `crawl.json` are there; the `.done` files are not uploaded yet.
-3. **An orchestrator (Dagster or Prefect)**, once dbt and several dependent
+2. **An orchestrator (Dagster or Prefect)**, once dbt and several dependent
    jobs exist. Not now: for one job it adds a server and a database on the
    same VM, and would go down with it.
 
