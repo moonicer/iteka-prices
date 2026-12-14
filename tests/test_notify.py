@@ -5,7 +5,7 @@ from datetime import date
 import httpx
 import pytest
 
-from iteka.notify import TelegramError, call, check_text, night_text
+from iteka.notify import TelegramError, call, check_text, find_token, night_text
 
 TOKEN = "123:SECRET"
 
@@ -52,3 +52,9 @@ def test_token_never_leaks(caplog):
         lambda r: httpx.Response(200, json={"ok": True, "result": {}})))
     assert "SECRET" not in str(e.value) + caplog.text
     assert e.value.__suppress_context__
+
+
+def test_token_is_found_despite_terminal_control_codes():
+    token = "123456789:" + "A" * 35
+    assert find_token(f"\x1b[200~{token}\x1b[201~\n") == token
+    assert find_token("\x16") is None  # Ctrl+V that was not a paste

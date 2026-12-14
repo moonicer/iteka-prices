@@ -97,11 +97,21 @@ def check_text(description: str, today: date) -> str | None:
             "The VM may be off, or the run is very late.")
 
 
+def find_token(typed: str) -> str | None:
+    """The bot token inside what was pasted: terminals can add control codes."""
+    found = re.search(r"\d{6,}:[A-Za-z0-9_-]{30,}", typed)
+    return found[0] if found else None
+
+
 def setup() -> None:
     """Ask for the token, find the chat, save both, send a test message."""
-    token = getpass.getpass("Bot token from @BotFather (hidden while you paste): ").strip()
-    if not re.fullmatch(r"\d+:[\w-]+", token):
-        raise SystemExit("That does not look like a bot token (123456:ABC...).")
+    print("Paste with a RIGHT CLICK (Ctrl+V may not work here), then press Enter.")
+    while True:
+        typed = getpass.getpass("Bot token from @BotFather (stays hidden): ")
+        token = find_token(typed)
+        if token:
+            break
+        print(f"Got {len(typed)} characters, but no bot token (123456789:AAH...). Try again.")
     bot = call(token, "getMe")["username"]
     print(f"Now open https://t.me/{bot} and press Start. Waiting up to 3 minutes...")
     chat, offset, deadline = None, 0, time.monotonic() + 180
