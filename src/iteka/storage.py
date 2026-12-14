@@ -113,8 +113,8 @@ def main() -> None:
 
     s = load_settings()
     local = s.data_dir / args.layer / (f"dt={args.dt}" if args.dt else "")
-    # Raw files never change once written; anything else is rebuilt: overwrite.
-    uploaded, skipped = upload_dir(local, s.data_dir, force=args.layer != "raw")
+    # Silver is rebuilt, so overwrite it. Raw pages and photos never change.
+    uploaded, skipped = upload_dir(local, s.data_dir, force=args.layer.startswith("silver"))
     log.info("uploaded=%d skipped=%d from %s", uploaded, skipped, local)
 
 

@@ -52,6 +52,22 @@ upload=$?
 echo "drugs: upload exit code $upload"
 [ "$upload" -ne 0 ] && exit "$upload"  # not done: retried within the hour
 
+# Tables and photos. Raw is safe by now; a failure here is reported, and can be
+# repaired later with the same commands.
+problems=""
+if py iteka.tables --dt "$DT"; then
+    for layer in pharmacies offers history drug_info leaflets; do
+        [ -d "data/silver/$layer/dt=$DT" ] || continue
+        py iteka.storage upload --dt "$DT" --layer "silver/$layer" || problems=" (table upload failed)"
+    done
+    if [ "$code" -ne 2 ]; then
+        py iteka.photos --max 500 && py iteka.storage upload --layer images ||
+            problems="$problems (photos failed)"
+    fi
+else
+    problems=" (TABLES FAILED)"
+fi
+
 pages=$(find "data/raw/dt=$DT/city=$ITEKA_CITY/drugs" -name "page=*.html.gz" 2>/dev/null | wc -l)
 visited=$(find "data/raw/dt=$DT/city=$ITEKA_CITY/drugs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 case $code in
@@ -59,5 +75,5 @@ case $code in
     2) text="STOPPED: the site blocked us or kept failing" ;;
     *) echo "drugs: crashed, will retry"; exit "$code" ;;
 esac
-py iteka.notify send "iteka drug pages $DT: $text, $visited drugs, $pages pages"
+py iteka.notify send "iteka drug pages $DT: $text, $visited drugs, $pages pages, $(ls data/images 2>/dev/null | grep -vc "^index$") photos in total$problems"
 exit "$code"

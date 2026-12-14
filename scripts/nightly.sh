@@ -128,6 +128,10 @@ for city in $CITIES; do
         py iteka.pharmacies
         pharmacies=$?
         echo "nightly: $city pharmacies exit code $pharmacies"
+        # Locations for the maps. Rebuilt from raw any time: only logged.
+        py iteka.tables --dt "$DT" &&
+            py iteka.storage upload --dt "$DT" --layer silver/pharmacies
+        echo "nightly: $city pharmacy table exit code $?"
         [ "$pharmacies" -eq 2 ] && crawl=2
     fi
 

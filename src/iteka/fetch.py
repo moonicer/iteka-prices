@@ -73,6 +73,7 @@ class PoliteFetcher:
         if resp.status_code != 200:
             # No readable robots.txt: be conservative and refuse to crawl.
             raise StopScraping(f"robots.txt returned {resp.status_code}")
+        self.robots_txt = resp.text
         return Protego.parse(resp.text)
 
     def allowed(self, url: str) -> bool:
@@ -95,7 +96,12 @@ class PoliteFetcher:
             self._last_request_at = time.monotonic()  # response finished (or failed)
 
     def get(self, path_or_url: str) -> str | None:
-        """Fetch a page politely. Returns HTML, or None for 404.
+        """Fetch a page politely. Returns HTML, or None for 404."""
+        resp = self.get_response(path_or_url)
+        return None if resp is None else resp.text
+
+    def get_response(self, path_or_url: str) -> httpx.Response | None:
+        """Same, but the whole response: for files that are not text (photos).
 
         Raises DisallowedByRobots for forbidden URLs, PageFailed when this one
         page keeps failing, and StopScraping when the whole run must end.
@@ -115,10 +121,11 @@ class PoliteFetcher:
 
             code = resp.status_code
             if code == 200:
-                if any(m in resp.text[:20_000].lower() for m in CAPTCHA_MARKERS):
+                is_text = "text/" in resp.headers.get("content-type", "text/")
+                if is_text and any(m in resp.text[:20_000].lower() for m in CAPTCHA_MARKERS):
                     raise StopScraping(f"CAPTCHA page at {url}")
                 self._consecutive_errors = 0
-                return resp.text
+                return resp
             if code == 404:
                 self._consecutive_errors = 0
                 return None
