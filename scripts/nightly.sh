@@ -21,7 +21,14 @@
 # in red. A stop (2: blocked, CAPTCHA, too many errors) ends the whole night:
 # the site wants us gone, not just from one city.
 #
-# For a test run: CITIES="almaty" scripts/nightly.sh --max-categories 1
+# After a crash: the timer starts this script at every boot too. A finished
+# night leaves data/state/nightly-DT.done, and then there is nothing to do. No
+# such file: the same cities run again, and pages already on disk are not
+# fetched again, so the night continues where it broke. A blocked night (2)
+# also counts as finished: a reboot must not be a way around a block.
+#
+# By hand: CITIES="almaty" scripts/nightly.sh --max-categories 1
+# With CITIES or arguments it ignores and does not write the .done file.
 
 set -uo pipefail  # no -e: we want to reach the upload even if a crawl fails
 
@@ -29,14 +36,50 @@ cd "$(dirname "$0")/.."
 UV="${UV:-$HOME/.local/bin/uv}"
 py() { "$UV" run --no-dev python -m "$@"; }
 
-# Same date the crawler uses: Kazakhstan local date (UTC+5).
-DT="$(TZ=Asia/Almaty date +%F)"
-CITIES="${CITIES:-$(py iteka.cities)}"
+# One run at a time, whoever starts it: two would double the load on the site.
+# A second run waits for the first; the lock goes away when the process ends.
+mkdir -p data/state
+exec 9>data/state/nightly.lock
+flock 9
+
+# Kazakhstan local date (UTC+5), fixed for the whole night: ITEKA_DT tells the
+# crawlers to use it even if the run passes midnight.
+kz() { TZ=Asia/Almaty date "$@"; }
+DT="$(kz +%F)"
+export ITEKA_DT="$DT"
+
+manual=0
+if [ -n "${CITIES:-}" ] || [ $# -gt 0 ]; then manual=1; fi
+DONE="data/state/nightly-$DT.done"
+if [ "$manual" -eq 0 ]; then
+    if [ -e "$DONE" ]; then
+        echo "nightly: dt=$DT already finished, nothing to do"
+        exit 0
+    fi
+    if [ "$(kz +%-H)" -lt 3 ]; then
+        echo "nightly: before 03:00, the timer will start tonight's run"
+        exit 0
+    fi
+fi
+
+CITIES="${CITIES:-$(py iteka.cities --dt "$DT")}"
+if [ -z "$CITIES" ]; then
+    echo "nightly: no city list, giving up"
+    exit 1
+fi
 DAILY="astana"
 echo "nightly: dt=$DT, commit $(git rev-parse --short HEAD), cities: $CITIES"
 
 worst=0
 for city in $CITIES; do
+    # A run resumed late in the day must not eat into the next one. Cities left
+    # out here are picked up by Sunday's catch-up night.
+    if [ "$(kz +%F)" != "$DT" ]; then
+        echo "nightly: past midnight, skipping $city and the cities after it"
+        [ "$worst" -lt 1 ] && worst=1
+        break
+    fi
+
     export ITEKA_CITY="$city"
 
     py iteka.snapshot "$@"
@@ -49,7 +92,7 @@ for city in $CITIES; do
     # Its exit code is only logged: a missing directory must not mark the
     # night's price data as failed.
     if [ "$crawl" -ne 2 ] && { [ "$city" != "$DAILY" ] ||
-            [ "$(TZ=Asia/Almaty date +%u)" = 1 ] ||
+            [ "$(kz -d "$DT" +%u)" = 1 ] ||
             ! compgen -G "data/raw/dt=*/city=$city/pharmacies" >/dev/null; }; then
         py iteka.pharmacies
         echo "nightly: $city pharmacies exit code $?"
@@ -85,4 +128,5 @@ for city in $CITIES; do
     fi
 done
 
+[ "$manual" -eq 0 ] && echo "$worst" > "$DONE"
 exit "$worst"

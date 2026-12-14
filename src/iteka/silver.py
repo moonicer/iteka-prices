@@ -19,7 +19,6 @@ Run:  uv run python -m iteka.silver [--dt YYYY-MM-DD]      (default: today, KZ)
 
 import argparse
 import gzip
-import json
 import logging
 from collections.abc import Callable
 from dataclasses import asdict
@@ -31,6 +30,7 @@ import pyarrow.parquet as pq
 
 from iteka.config import load_settings
 from iteka.parse import PARSER_VERSION, Card, parse_category_page
+from iteka.snapshot import read_manifest
 
 log = logging.getLogger("iteka.silver")
 
@@ -60,11 +60,8 @@ def fetch_times(day_dir: Path) -> dict[str, datetime]:
     is the copy on disk.
     """
     times: dict[str, datetime] = {}
-    manifest = day_dir / "manifest.jsonl"
-    if manifest.exists():
-        for line in manifest.read_text(encoding="utf-8").splitlines():
-            row = json.loads(line)
-            times[row["path"]] = datetime.fromisoformat(row["fetched_at"])
+    for row in read_manifest(day_dir):
+        times[row["path"]] = datetime.fromisoformat(row["fetched_at"])
     return times
 
 

@@ -1,8 +1,11 @@
 import gzip
+import json
 from pathlib import Path
 
 from iteka.config import Settings
-from iteka.snapshot import Snapshot, last_page, worth_fetching_last
+from iteka.snapshot import (
+    Snapshot, last_page, read_manifest, worth_fetching_last, write_crawl_record,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -73,3 +76,55 @@ def test_on_order_cards_count_as_cards(tmp_path):
 
 def test_single_page_category_never_asks_for_page_2(tmp_path):
     assert crawl_one(tmp_path, {1: fake_page(5, last=1)}) == [1]
+
+
+# --- Resuming after a crash -------------------------------------------------
+
+PAGES = {1: fake_page(30), 2: fake_page(30), 3: fake_page(14), 4: fake_page(0)}
+
+
+def snapshot(tmp_path, pages=PAGES):
+    f = FakeFetcher(pages)
+    return Snapshot(Settings(data_dir=tmp_path, run_date="2026-12-13"), f), f
+
+
+def test_resume_fetches_only_missing_and_damaged_pages(tmp_path):
+    snap, _ = snapshot(tmp_path)
+    snap.category("c", None)
+    snap._path("c", 1).write_bytes(b"")  # power cut: empty file
+    whole = snap._path("c", 2).read_bytes()
+    snap._path("c", 2).write_bytes(whole[: len(whole) // 2])  # cut short
+
+    again, f = snapshot(tmp_path)
+    again.category("c", None)
+    assert f.requested == [1, 2]
+    assert again.skipped == 1  # page 3 came from disk
+
+
+def test_manifest_survives_a_line_cut_short(tmp_path):
+    snap, _ = snapshot(tmp_path)
+    snap.page("c", 1)
+    with snap.manifest.open("a") as fh:
+        fh.write('{"fetched_at": "2026-')  # crash in the middle of a write
+    snap.page("c", 2)
+    assert [r["page"] for r in read_manifest(snap.day_dir)] == [1, 2]
+
+
+def test_run_date_fixes_the_folder_even_after_midnight(tmp_path):
+    snap, _ = snapshot(tmp_path)
+    assert snap.day_dir == tmp_path / "raw" / "dt=2026-12-13" / "city=astana"
+
+
+def test_crawl_record_spans_the_whole_crawl(tmp_path):
+    rows = [
+        {"fetched_at": "2026-12-12T22:10:00+00:00", "category": "c", "path": "a"},
+        {"fetched_at": "2026-12-13T05:00:00+00:00", "category": "c", "path": "b"},
+        {"fetched_at": "2026-12-13T06:00:00+00:00", "source": "pharmacies", "path": "p"},
+    ]
+    (tmp_path / "manifest.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n")
+    assert write_crawl_record(tmp_path, failed=0, categories=1) == {
+        "started_at": "2026-12-12T22:10:00+00:00",
+        "finished_at": "2026-12-13T05:00:00+00:00",
+        "pages": 2, "failed": 0, "categories": 1,
+    }
+    assert (tmp_path / "crawl.json").exists()

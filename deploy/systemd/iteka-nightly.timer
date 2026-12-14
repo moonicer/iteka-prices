@@ -10,6 +10,10 @@ OnCalendar=*-*-* 03:00:00 Asia/Almaty
 RandomizedDelaySec=20min
 # If the VM was off at 03:00, run as soon as it is back.
 Persistent=true
+# Persistent does not cover a run that had already started when the VM went
+# down, so also start after every boot: nightly.sh exits at once if tonight's
+# run is finished, and otherwise resumes it.
+OnBootSec=2min
 
 [Install]
 WantedBy=timers.target

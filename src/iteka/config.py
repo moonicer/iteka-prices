@@ -25,6 +25,9 @@ DEFAULT_USER_AGENT = (
 class Settings:
     base_url: str = "https://i-teka.kz"
     city: str = "astana"
+    # Which dt= folder to write to (YYYY-MM-DD); None = today in Kazakhstan.
+    # The nightly job fixes it once, so a run that passes midnight stays one day.
+    run_date: str | None = None
     user_agent: str = DEFAULT_USER_AGENT
 
     # Politeness: one request at a time, delay_s ± jitter_s between requests.
@@ -50,6 +53,7 @@ def load_settings() -> Settings:
     s = Settings(
         base_url=_env("ITEKA_BASE_URL", d.base_url).rstrip("/"),
         city=_env("ITEKA_CITY", d.city),
+        run_date=os.environ.get("ITEKA_DT") or None,
         user_agent=_env("ITEKA_USER_AGENT", d.user_agent),
         delay_s=float(_env("ITEKA_DELAY_S", str(d.delay_s))),
         jitter_s=float(_env("ITEKA_JITTER_S", str(d.jitter_s))),
