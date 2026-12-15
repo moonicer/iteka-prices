@@ -26,3 +26,6 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# dbt: a random install id it writes on first run
+.user.yml
