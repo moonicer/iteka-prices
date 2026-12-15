@@ -1,0 +1,70 @@
+# YOUR MODELS. The tests are already written: create the .sql file, run
+#   uv run dbt build --project-dir dbt --profiles-dir dbt --select <model>+
+# and make every test pass. Order: 1, 2, 3, 4 (each one uses the ones before).
+# Read dbt/README.md for the why and the hints.
+version: 2
+
+models:
+  # 1 ------------------------------------------------------------------------
+  - name: stg_offers
+    description: >
+      models/staging/stg_offers.sql. The offers silver table, cleaned like
+      stg_cards: one row per day, city, drug and pharmacy (a pharmacy can show up
+      on two pages when the list shifts while we read it: keep the newest).
+      Drop offers without a price. Columns: dt, city, drug_slug, pharmacy_id,
+      pharmacy_slug, pharmacy_name, price_kzt, page, position, fetched_at.
+    data_tests:
+      - unique_combination: {arguments: {columns: [dt, city, drug_slug, pharmacy_id]}}
+    columns:
+      - name: dt
+        data_tests: [not_null]
+      - name: pharmacy_id
+        data_tests: [not_null]
+      - name: price_kzt
+        data_tests: [not_null, positive]
+
+  # 2 ------------------------------------------------------------------------
+  - name: stg_pharmacies
+    description: >
+      models/staging/stg_pharmacies.sql. One row per city and pharmacy: the
+      newest directory entry. has_location is true only when lat and lon exist
+      AND the point is within 30 km of the middle of that city (the median lat
+      and median lon of its pharmacies); about 1 in 35 is wrong on the site.
+      Columns: city, pharmacy_id, pharmacy_slug, pharmacy_name, address, lat,
+      lon, has_location, seen_on (the dt of the row you kept).
+    data_tests:
+      - unique_combination: {arguments: {columns: [city, pharmacy_id]}}
+    columns:
+      - name: has_location
+        data_tests: [not_null]
+
+  # 3 ------------------------------------------------------------------------
+  - name: fct_drug_daily
+    description: >
+      models/marts/fct_drug_daily.sql. From stg_cards: one row per drug, city
+      and day, plus how it changed since the previous day WE HAVE for that drug
+      and city (not "yesterday": days are missing, e.g. 2026-12-13):
+      prev_dt, prev_price_kzt, price_change_kzt, price_change_pct (round to 1
+      decimal), prev_pharmacy_count. All null on the first day of a drug.
+    data_tests:
+      - unique_combination: {arguments: {columns: [dt, city, drug_slug]}}
+    columns:
+      - name: prev_dt
+        data_tests:
+          - before_dt
+  # 4 ------------------------------------------------------------------------
+  - name: fct_offer_daily
+    description: >
+      models/marts/fct_offer_daily.sql. stg_offers with the pharmacy's place
+      (lat, lon, has_location from stg_pharmacies, same city) and, per drug,
+      city and day: median_price_kzt, price_vs_median (price / median, rounded
+      to 2) and is_suspicious (price below 40% or above 300% of the median, like
+      finder.py). This is the table for maps.
+    data_tests:
+      - unique_combination: {arguments: {columns: [dt, city, drug_slug, pharmacy_id]}}
+    columns:
+      - name: pharmacy_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_pharmacies'), field: pharmacy_id}}
+      - name: is_suspicious
+        data_tests: [not_null]

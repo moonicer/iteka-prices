@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: stg_cards
+    description: One row per drug, city and day; the newest card wins.
+    data_tests:
+      - unique_combination: {arguments: {columns: [dt, city, drug_slug]}}
+    columns:
+      - name: dt
+        data_tests: [not_null]
+      - name: drug_slug
+        data_tests: [not_null]
+      - name: price_kzt
+        description: Null only for drugs that are on order.
+        data_tests:
+          - positive
+          - not_null: {config: {where: "not on_order"}}
+      - name: pharmacy_count
+        data_tests: [not_null, positive]

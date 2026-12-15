@@ -1,0 +1,21 @@
+# The silver tables, read straight from Parquet. dt= and city= come from the
+# folder names (Hive partitions), so every row knows its day and city.
+version: 2
+
+sources:
+  - name: silver
+    meta:
+      external_location: >-
+        read_parquet('{{ env_var('ITEKA_DATA_DIR', 'data') }}/silver/{name}/*/*/*.parquet',
+        hive_partitioning = true, union_by_name = true)
+    tables:
+      - name: cards
+        description: One row per product card on a category page (silver.py).
+      - name: offers
+        description: One row per pharmacy offer on a drug page (tables.py).
+      - name: pharmacies
+        description: One row per pharmacy in the weekly directory (tables.py).
+      - name: history
+        description: The site's own weekly average prices, 12 weeks per drug page.
+      - name: drug_info
+        description: Active ingredient, form, dose, pack and photo of a drug.

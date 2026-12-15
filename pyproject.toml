@@ -24,5 +24,6 @@ packages = ["src/iteka"]
 
 [dependency-groups]
 dev = [
+    "dbt-duckdb>=1.12.0",
     "pytest>=9.2.0",
 ]

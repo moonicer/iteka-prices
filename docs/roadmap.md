@@ -64,7 +64,9 @@ is photographed or typed in by hand.
    - an LLM turns leaflets into fields (age limit, pregnancy, storage), checked
      on a sample: structured output, evaluation, cost per 1,000 leaflets;
    - drugs with similar names but different active ingredients.
-4. **dbt + DuckDB** under all of it, with tests; then a **Streamlit** dashboard
+4. **dbt + DuckDB** under all of it, with tests (`dbt/`, started 2026-12-15:
+   `stg_cards` as the example; *you:* stg_offers, stg_pharmacies,
+   fct_drug_daily, fct_offer_daily, see dbt/README.md); then a **Streamlit** dashboard
    with the map, the price index and the alerts.
 
 Ideas we cannot do, because the site shows prices and who has a drug, not

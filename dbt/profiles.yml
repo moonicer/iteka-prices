@@ -1,0 +1,9 @@
+# Where dbt builds: one DuckDB file on disk, no server. Gitignored (*.duckdb).
+# Paths are relative to where you run dbt: the repo root.
+iteka:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('ITEKA_DATA_DIR', 'data') }}/iteka.duckdb"
+      threads: 4

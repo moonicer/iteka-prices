@@ -1,0 +1,21 @@
+# dbt turns the silver Parquet files into clean, tested tables in DuckDB.
+# Run from the repo root:  uv run dbt build --project-dir dbt --profiles-dir dbt
+name: iteka
+version: "1.0.0"
+profile: iteka
+config-version: 2
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  iteka:
+    staging:
+      # Views: cheap, always show the newest files. One per silver table.
+      +materialized: view
+    marts:
+      # Tables: built once per run, fast to query for maps and charts.
+      +materialized: table
