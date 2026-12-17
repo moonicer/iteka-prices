@@ -11,8 +11,11 @@ Rules this module enforces (and why):
   little with backoff. Signs that the site does not want us (403, CAPTCHA,
   long Retry-After) stop the whole run immediately: we never try to get around
   a block.
-- After `max_consecutive_errors` failures in a row we stop: something is wrong
-  (site down, layout change, network), and hammering won't fix it.
+- After `max_consecutive_errors` failures in a row (timeouts, 5xx) we stop:
+  the site or the network is down, and hammering won't fix it. That is
+  SiteDown, not a block: the jobs try again an hour later, while a block (403,
+  CAPTCHA, long Retry-After) ends the day. Seen on 2026-12-17: the site timed
+  out for everyone, and treating that like a block lost the whole day.
 """
 
 import logging
@@ -35,6 +38,23 @@ MAX_RETRY_AFTER_S = 120  # Longer than this means "go away", not "wait a bit".
 
 class StopScraping(Exception):
     """The site signalled we should stop (block, CAPTCHA, too many errors)."""
+
+
+class SiteDown(StopScraping):
+    """Many timeouts or 5xx errors in a row: the site (or our network) is down.
+
+    Stop now, like any StopScraping, but it is not a sign that the site wants
+    us gone, so the jobs may try again later (exit code 3, see EXIT_SITE_DOWN).
+    """
+
+
+EXIT_BLOCKED = 2  # exit code: the site wants us gone; final for the day
+EXIT_SITE_DOWN = 3  # exit code: the site isn't answering; try again in an hour
+
+
+def exit_code(e: StopScraping) -> int:
+    """The exit code a crawler ends with after StopScraping."""
+    return EXIT_SITE_DOWN if isinstance(e, SiteDown) else EXIT_BLOCKED
 
 
 class PageFailed(Exception):
@@ -151,7 +171,7 @@ class PoliteFetcher:
     def _fail(self, url: str) -> None:
         self._consecutive_errors += 1
         if self._consecutive_errors >= self.s.max_consecutive_errors:
-            raise StopScraping(
+            raise SiteDown(
                 f"{self._consecutive_errors} errors in a row (last: {url})"
             )
 

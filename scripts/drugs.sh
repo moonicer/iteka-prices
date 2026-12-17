@@ -61,7 +61,7 @@ if py iteka.tables --dt "$DT"; then
         py iteka.storage upload --dt "$DT" --layer "silver/$layer" || problems=" (table upload failed)"
     done
     py iteka.finder || problems="$problems (finder page failed)"
-    if [ "$code" -ne 2 ]; then
+    if [ "$code" -lt 2 ]; then
         py iteka.photos --max 500 && py iteka.storage upload --layer images ||
             problems="$problems (photos failed)"
     fi
@@ -73,7 +73,8 @@ pages=$(find "data/raw/dt=$DT/city=$ITEKA_CITY/drugs" -name "page=*.html.gz" 2>/
 visited=$(find "data/raw/dt=$DT/city=$ITEKA_CITY/drugs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 case $code in
     0 | 1) echo "$code" > "$DONE"; text="finished" ;;
-    2) text="STOPPED: the site blocked us or kept failing" ;;
+    2) text="STOPPED: the site blocked us" ;;
+    3) echo "drugs: the site isn't answering, will retry within the hour"; exit 3 ;;
     *) echo "drugs: crashed, will retry"; exit "$code" ;;
 esac
 py iteka.notify send "iteka drug pages $DT: $text, $visited drugs, $pages pages, $(ls data/images 2>/dev/null | grep -vc "^index$") photos in total$problems"

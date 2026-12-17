@@ -38,7 +38,7 @@ import duckdb
 
 from iteka.basket import SLUGS as BASKET
 from iteka.config import load_settings
-from iteka.fetch import PoliteFetcher, StopScraping
+from iteka.fetch import PoliteFetcher, StopScraping, exit_code
 from iteka.snapshot import KZ_TZ, Snapshot, read_manifest
 
 log = logging.getLogger("iteka.drugs")
@@ -184,7 +184,7 @@ def main() -> None:
                       lambda: datetime.now(KZ_TZ) >= stop_at, first_visit, set(BASKET))
         except StopScraping as e:
             log.error("STOPPED: %s", e)
-            raise SystemExit(2)
+            raise SystemExit(exit_code(e))
         finally:
             log.info("done: saved=%d skipped=%d failed=%d",
                      snap.saved, snap.skipped, len(snap.failed))

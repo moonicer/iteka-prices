@@ -64,3 +64,10 @@ def test_token_is_found_despite_terminal_control_codes():
 def test_summary_warns_when_the_site_lists_more_products(tmp_path):
     finished_city(tmp_path, "astana", cards=80)
     assert "saved 80 of 100 products" in night_text(tmp_path, "2026-12-15", 0, 1)
+
+
+def test_site_down_is_not_called_a_block(tmp_path):
+    (tmp_path / "raw" / "dt=2026-12-15" / "city=astana").mkdir(parents=True)
+    text = night_text(tmp_path, "2026-12-15", 3, 1)
+    assert "not a block" in text and "blocked" not in text
+    assert "astana: not complete" in text

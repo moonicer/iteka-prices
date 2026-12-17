@@ -22,7 +22,7 @@ import logging
 import re
 
 from iteka.config import load_settings
-from iteka.fetch import PoliteFetcher, StopScraping
+from iteka.fetch import PoliteFetcher, StopScraping, exit_code
 from iteka.snapshot import Snapshot
 
 log = logging.getLogger("iteka.pharmacies")
@@ -72,7 +72,7 @@ def main() -> None:
             n = crawl(snap, s.city, args.max_pages)
         except StopScraping as e:
             log.error("STOPPED: %s", e)
-            raise SystemExit(2)
+            raise SystemExit(exit_code(e))
     log.info("done: pages=%d saved=%d skipped=%d failed=%d",
              n, snap.saved, snap.skipped, len(snap.failed))
     if snap.failed or n == 0:

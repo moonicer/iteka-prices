@@ -35,7 +35,8 @@ log = logging.getLogger("iteka.notify")
 ENV_FILE = Path("telegram.env")
 KZ_TZ = timezone(timedelta(hours=5))
 HEARTBEAT = re.compile(r"Last finished run: (\d{4}-\d\d-\d\d)")
-RESULT = {0: "✅ finished", 1: "⚠️ finished with problems", 2: "⛔ stopped: the site blocked us or kept failing"}
+RESULT = {0: "✅ finished", 1: "⚠️ finished with problems", 2: "⛔ stopped: the site blocked us",
+          3: "⏳ the site isn't answering (not a block), trying again every hour"}
 
 
 class TelegramError(Exception):

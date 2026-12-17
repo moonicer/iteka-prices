@@ -16,10 +16,11 @@
 # - the date is fixed once, at the start (runs start at 03:00 KZ and end well
 #   before midnight, so every city of the night lands in the same dt= folder).
 #
-# Exit code = the worst crawl code of the night (0 clean, 1 gaps, 2 stopped),
-# or the upload's if an upload failed, so `systemctl status` shows a bad night
-# in red. A stop (2: blocked, CAPTCHA, too many errors) ends the whole night:
-# the site wants us gone, not just from one city.
+# Exit code = the worst crawl code of the night (0 clean, 1 gaps, 2 blocked,
+# 3 site down), or the upload's if an upload failed, so `systemctl status`
+# shows a bad night in red. A block (2: 403, 429, CAPTCHA) ends the whole day:
+# the site wants us gone, not just from one city. Site down (3: timeouts or
+# 5xx errors in a row) ends this attempt; the timer tries again in an hour.
 #
 # After a crash: the timer also starts this script at every boot and an hour
 # after each run ends. A finished night leaves data/state/nightly-DT.done, and
@@ -82,10 +83,15 @@ if [ "$manual" -eq 0 ]; then
     report() {
         if [ -e "$DONE" ]; then
             py iteka.notify night --dt "$DT" --code "$(cat "$DONE")" --attempt "$attempt"
+        elif [ "${worst:-0}" -eq 3 ] && [ "$(cat "$SITE_DOWN" 2>/dev/null)" != "$DT" ]; then
+            # Once a day, not every hour while the site stays down.
+            echo "$DT" > "$SITE_DOWN"
+            py iteka.notify night --dt "$DT" --code 3 --attempt "$attempt"
         elif [ "$attempt" -eq 1 ]; then
             py iteka.notify night --dt "$DT"
         fi
     }
+    SITE_DOWN="data/state/site-down-reported"
     trap report EXIT
 fi
 
@@ -122,7 +128,7 @@ for city in $CITIES; do
     # anyway, so every visit; Astana on Mondays; any city with none yet now.
     # Gaps here are only logged: a missing directory must not mark the night's
     # price data as failed. A block (2) counts like a block anywhere else.
-    if [ "$crawl" -ne 2 ] && { [ "$city" != "$DAILY" ] ||
+    if [ "$crawl" -lt 2 ] && { [ "$city" != "$DAILY" ] ||
             [ "$(kz -d "$DT" +%u)" = 1 ] ||
             ! compgen -G "data/raw/dt=*/city=$city/pharmacies" >/dev/null; }; then
         py iteka.pharmacies
@@ -132,12 +138,15 @@ for city in $CITIES; do
         py iteka.tables --dt "$DT" &&
             py iteka.storage upload --dt "$DT" --layer silver/pharmacies
         echo "nightly: $city pharmacy table exit code $?"
-        [ "$pharmacies" -eq 2 ] && crawl=2
+        [ "$pharmacies" -ge 2 ] && crawl=$pharmacies
     fi
 
     [ "$crawl" -gt "$worst" ] && worst=$crawl
     if [ "$crawl" -eq 2 ]; then
         finish 2  # now, not at the end: the upload below may still fail
+    elif [ "$crawl" -eq 3 ]; then
+        echo "nightly: the site isn't answering, will retry in about an hour"
+        unfinished=1
     elif [ "$manual" -eq 0 ] && [ ! -e "data/raw/dt=$DT/city=$city/crawl.json" ]; then
         # crawl.json is written when a crawl reaches the end, gaps or not.
         echo "nightly: $city crawl did not reach the end, will retry"
@@ -170,7 +179,7 @@ for city in $CITIES; do
         fi
     fi
 
-    if [ "$crawl" -eq 2 ]; then
+    if [ "$crawl" -ge 2 ]; then
         echo "nightly: stopped in $city, skipping the remaining cities"
         break
     fi

@@ -29,7 +29,13 @@ from urllib.parse import urlsplit
 import duckdb
 
 from iteka.config import load_settings
-from iteka.fetch import DisallowedByRobots, PageFailed, PoliteFetcher, StopScraping
+from iteka.fetch import (
+    DisallowedByRobots,
+    PageFailed,
+    PoliteFetcher,
+    StopScraping,
+    exit_code,
+)
 from iteka.snapshot import KZ_TZ
 
 log = logging.getLogger("iteka.photos")
@@ -107,7 +113,7 @@ def main() -> None:
             log.info("saved %d photo(s)", download(s.data_dir, f, todo[: args.max], dt))
     except StopScraping as e:
         log.error("STOPPED: %s", e)
-        raise SystemExit(2)
+        raise SystemExit(exit_code(e))
 
 
 if __name__ == "__main__":

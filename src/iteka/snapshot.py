@@ -18,8 +18,9 @@ Design choices (why):
   with a glob, and make each day's data append-only and independent.
 - One broken page (5xx/timeouts after retries) is skipped, not fatal: it is
   noted, retried once after a pause at the end, and listed in failed.jsonl.
-  Only signs of being blocked (403, 429, CAPTCHA, many errors in a row) stop
-  the run.
+  Signs of being blocked (403, 429, CAPTCHA) stop the run with exit code 2,
+  final for the day. Many errors in a row (the site is down) stop it with 3:
+  the nightly job tries again an hour later and continues from disk.
 - Resumable: pages already on disk are skipped, so a crashed run can be
   restarted without re-fetching (less load on the site, less time).
 - The site is live: prices and stock change while we crawl. So a day is not one
@@ -46,7 +47,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from iteka.config import Settings, load_settings
-from iteka.fetch import DisallowedByRobots, PageFailed, PoliteFetcher, StopScraping
+from iteka.fetch import (
+    DisallowedByRobots,
+    PageFailed,
+    PoliteFetcher,
+    StopScraping,
+    exit_code,
+)
 
 log = logging.getLogger("iteka.snapshot")
 
@@ -326,7 +333,7 @@ def main() -> None:
                                    sum(snap.cards.values()), sum(snap.listed.values()))
         except StopScraping as e:
             log.error("STOPPED: %s", e)
-            raise SystemExit(2)
+            raise SystemExit(exit_code(e))
         finally:
             log.info("done: saved=%d skipped=%d failed=%d -> %s",
                      snap.saved, snap.skipped, len(snap.failed), snap.day_dir)
