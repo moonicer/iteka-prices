@@ -10,12 +10,14 @@ Secrets: keys are read from s3.env (gitignored), never from code or CLI args.
 
 Run:  uv run python -m iteka.storage upload [--dt YYYY-MM-DD] [--layer silver/cards]
       uv run python -m iteka.storage download --layer silver   (to the laptop)
+      uv run python -m iteka.storage prune [--keep-days 7] [--dry-run]   (on the VM)
       uv run python -m iteka.storage selftest
 """
 
 import argparse
 import logging
 import os
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import boto3
@@ -28,6 +30,7 @@ from iteka.config import load_settings
 log = logging.getLogger("iteka.storage")
 
 PREFIX = "iteka"  # one folder per site in the shared bucket
+KZ_TZ = timezone(timedelta(hours=5))  # the crawlers' "today"
 
 
 def client_and_bucket(env_file: str = "s3.env"):
@@ -115,6 +118,47 @@ def download_dir(layer: str, data_dir: Path, client=None, bucket: str = "") -> t
     return got, skipped
 
 
+def prune_raw(data_dir: Path, before: str, client=None, bucket: str = "",
+              dry_run: bool = False) -> tuple[int, int]:
+    """Delete local raw pages of days before `before` (YYYY-MM-DD) that are in S3.
+
+    Why: each day's pages take about 270 MB on the VM, stored twice, because
+    SeaweedFS keeps its copy on the same disk. S3 is the copy we keep; the
+    crawler needs only today's pages, to resume after a crash.
+
+    Only page=*.html.gz files go, and only when S3 has the same key with the
+    same size. The small files stay (manifest.jsonl, crawl.json, failed.jsonl),
+    and so do the folders: drugs.py reads the manifests to know when each drug
+    was last visited, cities.py reads crawl.json to find missed cities, and
+    nightly.sh looks for a pharmacies/ folder.
+
+    To rebuild silver for an old day, download its raw pages first:
+        uv run python -m iteka.storage download --layer raw/dt=2026-12-14
+    """
+    if client is None:
+        client, bucket = client_and_bucket()
+    deleted = kept = 0
+    for day in sorted((data_dir / "raw").glob("dt=*")):
+        if day.name.removeprefix("dt=") >= before:
+            continue
+        pages = [p for p in day.rglob("page=*.html.gz") if p.is_file()]
+        if not pages:
+            continue
+        remote = {}
+        for page in client.get_paginator("list_objects_v2").paginate(
+                Bucket=bucket, Prefix=key_for(day, data_dir) + "/"):
+            remote.update({o["Key"]: o["Size"] for o in page.get("Contents", [])})
+        for path in pages:
+            if remote.get(key_for(path, data_dir)) == path.stat().st_size:
+                if not dry_run:
+                    path.unlink()
+                deleted += 1
+            else:
+                kept += 1
+                log.warning("not in S3 (or different size), keeping %s", path)
+    return deleted, kept
+
+
 def selftest() -> None:
     """Write, read back and delete one small object."""
     client, bucket = client_and_bucket()
@@ -135,6 +179,10 @@ def main() -> None:
                     help="folder under data/: raw, silver/cards, ... (default: raw)")
     down = sub.add_parser("download")
     down.add_argument("--layer", default="silver", help="folder under data/ (default: silver)")
+    prune = sub.add_parser("prune", help="delete local raw pages that are safe in S3")
+    prune.add_argument("--keep-days", type=int, default=7,
+                       help="keep the pages of the last N days (default: 7)")
+    prune.add_argument("--dry-run", action="store_true", help="only count, delete nothing")
     sub.add_parser("selftest")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -147,6 +195,13 @@ def main() -> None:
     if args.cmd == "download":
         got, skipped = download_dir(args.layer, s.data_dir)
         log.info("downloaded=%d skipped=%d into %s", got, skipped, s.data_dir / args.layer)
+        return
+    if args.cmd == "prune":
+        before = (date.fromisoformat(s.run_date) if s.run_date else datetime.now(KZ_TZ).date()
+                  ) - timedelta(days=args.keep_days)
+        deleted, kept = prune_raw(s.data_dir, before.isoformat(), dry_run=args.dry_run)
+        log.info("%s %d raw pages before %s, kept %d not yet in S3",
+                 "would delete" if args.dry_run else "deleted", deleted, before, kept)
         return
     local = s.data_dir / args.layer / (f"dt={args.dt}" if args.dt else "")
     # Silver is rebuilt, so overwrite it. Raw pages and photos never change.

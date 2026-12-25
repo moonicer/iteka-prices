@@ -191,4 +191,11 @@ if [ "$worst" -ne 2 ] && [ "$unfinished" -eq 1 ]; then
 else
     finish "$worst"
 fi
+
+# Disk: delete raw pages older than 7 days, but only those S3 has with the same
+# size (see iteka/storage.py prune_raw). Only logged: never fails the night.
+if [ "$manual" -eq 0 ]; then
+    py iteka.storage prune --keep-days 7
+    echo "nightly: prune exit code $?"
+fi
 exit "$worst"
