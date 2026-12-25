@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -36,11 +36,24 @@ def test_summary_shows_everything_that_went_wrong(tmp_path):
     assert "run of 2026-12-14 never finished" in text
 
 
-def test_check_warns_only_when_today_is_missing():
+def kz(day: int, hour: int) -> datetime:
+    return datetime(2026, 12, day, hour, tzinfo=timezone(timedelta(hours=5)))
+
+
+def test_check_warns_only_when_the_due_run_is_missing():
     beat = "Last finished run: 2026-12-14 (exit code 0)"
-    assert check_text(beat, date(2026, 12, 14)) is None
-    assert "Last one: 2026-12-14" in check_text(beat, date(2026, 12, 15))
-    assert check_text("", date(2026, 12, 15)) is None  # no run reported yet
+    assert check_text(beat, kz(14, 18)) is None
+    assert "Last finished: 2026-12-14" in check_text(beat, kz(15, 18))
+    assert check_text("", kz(15, 18)) is None  # no run reported yet
+
+
+def test_a_late_check_after_midnight_is_not_a_false_alarm():
+    # GitHub started the 18:00 check at 00:05 the next day: tonight's run has
+    # not started yet, and yesterday's finished. No alarm.
+    beat = "Last finished run: 2026-12-25 (exit code 0)"
+    assert check_text(beat, kz(26, 0)) is None
+    # But a VM that missed yesterday is still caught after midnight.
+    assert "run of 2026-12-25" in check_text("Last finished run: 2026-12-24", kz(26, 0))
 
 
 def test_token_never_leaks(caplog):

@@ -4,7 +4,8 @@ Two senders, because a machine that is off cannot say so:
 1. The VM sends a summary after every nightly run (`night`) and writes the date
    into the bot's public "short description", as a heartbeat.
 2. GitHub Actions (.github/workflows/heartbeat.yml) reads that heartbeat once a
-   day (`check`) and sends a warning if today's run has not finished. It runs
+   day (`check`) and sends a warning if the last run that should be done is
+   not (today's after 15:00 Kazakhstan time, yesterday's before). It runs
    outside the VM, and cannot reach the VM: the bot is the meeting point.
 
 An alert problem never fails the crawl: `night` logs the error and exits 0.
@@ -91,12 +92,24 @@ def night_text(data_dir: Path, dt: str, code: int | None, attempt: int) -> str:
     return "\n".join(lines)
 
 
-def check_text(description: str, today: date) -> str | None:
-    """The warning to send, or None if today's run finished (or none ever did)."""
+# By this hour (Kazakhstan) the night's run should be finished: it starts at
+# 03:00 and usually ends before noon, even after a retry or two.
+READY_HOUR = 15
+
+
+def check_text(description: str, now: datetime) -> str | None:
+    """The warning to send, or None if the run that should be done is done.
+
+    `now` is Kazakhstan time. Before READY_HOUR the run that should be done is
+    yesterday's: GitHub often starts the scheduled check hours late, after
+    midnight in Kazakhstan, when tonight's run has not even started (seen from
+    2026-12-21 to 2026-12-25: a false alarm every night).
+    """
+    due = now.date() if now.hour >= READY_HOUR else now.date() - timedelta(days=1)
     found = HEARTBEAT.search(description)
-    if not found or date.fromisoformat(found[1]) >= today:
+    if not found or date.fromisoformat(found[1]) >= due:
         return None
-    return (f"🔴 iteka {today}: no finished run yet today. Last one: {found[1]}.\n"
+    return (f"🔴 iteka: the run of {due} has not finished. Last finished: {found[1]}.\n"
             "The VM may be off, or the run is very late.")
 
 
@@ -165,7 +178,7 @@ def main() -> None:
             call(token, "sendMessage", chat_id=chat, text=args.text)
         elif args.cmd == "check":
             description = call(token, "getMyShortDescription")["short_description"]
-            text = check_text(description, datetime.now(KZ_TZ).date())
+            text = check_text(description, datetime.now(KZ_TZ))
             log.info("heartbeat: %s", description or "none yet")
             if text:
                 call(token, "sendMessage", chat_id=chat, text=text)
