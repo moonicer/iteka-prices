@@ -24,14 +24,14 @@ Choices (why), measured on 2026-12-14 for Astana:
   for longest. It is rebuilt from the silver cards and the manifests on every
   start, so there is no queue to lose or repair.
 
-Run:  uv run python -m iteka.drugs [--max-pages 2100] [--until 23:30]
+Run:  uv run python -m iteka.drugs [--max-pages 2100] [--until 02:45]
 """
 
 import argparse
 import logging
 import re
 from collections.abc import Callable
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import duckdb
@@ -158,6 +158,14 @@ def crawl(snap: Snapshot, city: str, queue: list[str], max_pages: int,
     return len(queue)
 
 
+def stop_time(day: date, until: time) -> datetime:
+    """When the drug run of a crawl day stops. A crawl day runs 03:00 to 03:00
+    (iteka.cities.crawl_day), so a time before 03:00 is the next morning."""
+    if until.hour < 3:
+        day += timedelta(days=1)
+    return datetime.combine(day, until, tzinfo=KZ_TZ)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--max-pages", type=int, default=2100, help="page budget for the day")
@@ -170,7 +178,7 @@ def main() -> None:
 
     with PoliteFetcher(s) as f:
         snap = Snapshot(s, f)
-        stop_at = datetime.combine(datetime.fromisoformat(snap.dt), args.until, tzinfo=KZ_TZ)
+        stop_at = stop_time(date.fromisoformat(snap.dt), args.until)
         ranked = by_popularity(s.data_dir, s.city)
         ranked = [*BASKET, *(slug for slug in ranked if slug not in set(BASKET))]
         queue = build_queue(ranked, last_visits(s.data_dir, s.city), snap.dt,

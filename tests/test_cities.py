@@ -2,10 +2,10 @@ import gzip
 import html
 import re
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from iteka.cities import CITIES, DAILY, WEEKLY, cities_for
+from iteka.cities import CITIES, DAILY, WEEKLY, catch_up, cities_for, crawl_day
 
 FIXTURE = Path(__file__).parent / "fixtures" / "category_antibiotics_p001.html.gz"
 
@@ -63,3 +63,25 @@ def test_sunday_catches_up_cities_that_did_not_finish(tmp_path):
     # Finished today: still listed, so a resumed night uploads it too.
     finish(tmp_path, SUNDAY, "taraz")
     assert cities_for(SUNDAY, tmp_path) == ["astana", "taraz"]
+
+
+def test_a_crawl_day_runs_from_three_to_three():
+    assert crawl_day(datetime(2026, 12, 30, 2, 59)) == date(2026, 12, 29)
+    assert crawl_day(datetime(2026, 12, 30, 3, 0)) == date(2026, 12, 30)
+    assert crawl_day(datetime(2026, 12, 29, 23, 40)) == date(2026, 12, 29)
+
+
+def test_weekday_catch_up_takes_overdue_cities_but_not_tonights(tmp_path):
+    tuesday = MONDAY + timedelta(days=8)  # a week later; last week all finished
+    for weekday, cities in WEEKLY.items():
+        for city in cities:
+            finish(tmp_path, MONDAY + timedelta(days=weekday - 1), city)
+    # Sunday and Monday were lost: Monday's cities are overdue, Tuesday's own
+    # cities (also 7 days old) are tonight's, not catch-up.
+    assert catch_up(tuesday, tmp_path) == WEEKLY[1]
+    # Nothing overdue on a normal night.
+    assert catch_up(MONDAY + timedelta(days=7), tmp_path) == []
+
+
+def test_sunday_has_no_separate_catch_up(tmp_path):
+    assert catch_up(SUNDAY, tmp_path) == []

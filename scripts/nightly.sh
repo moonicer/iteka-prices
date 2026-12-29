@@ -13,8 +13,15 @@
 # - the upload must run even when a crawl finished with gaps (exit 1), so a
 #   partial day is still saved; it runs after each city, so a long night that
 #   breaks late still has the earlier cities in S3;
-# - the date is fixed once, at the start (runs start at 03:00 KZ and end well
-#   before midnight, so every city of the night lands in the same dt= folder).
+# - the date is fixed once, at the start: a crawl day runs from 03:00 to 03:00
+#   KZ (iteka.cities.crawl_day), so a night that runs past midnight, or a retry
+#   at 01:00, still lands in the dt= folder of the day it started.
+#
+# Catch-up: when the night is done and so are the drug pages (drugs.sh), the
+# next start crawls the overdue cities (iteka.cities --catch-up), for example
+# the ones a power cut skipped. It starts no city once the crawl day is over,
+# so it delays the next day by at most one city; the rest wait for tomorrow's.
+# Its own state file, nightly-DT.catchup: it never changes the night's result.
 #
 # Exit code = the worst crawl code of the night (0 clean, 1 gaps, 2 blocked,
 # 3 site down), or the upload's if an upload failed, so `systemctl status`
@@ -46,26 +53,46 @@ mkdir -p data/state
 exec 9>data/state/nightly.lock
 flock 9
 
-# Kazakhstan local date (UTC+5), fixed for the whole night: ITEKA_DT tells the
-# crawlers to use it even if the run passes midnight.
+# Crawl day in Kazakhstan (UTC+5; before 03:00 it is still yesterday), fixed
+# for the whole run: ITEKA_DT tells the crawlers to use it.
 kz() { TZ=Asia/Almaty date "$@"; }
-DT="$(kz +%F)"
+day_now() { kz -d "3 hours ago" +%F; }
+DT="$(day_now)"
 export ITEKA_DT="$DT"
 
 manual=0
 if [ -n "${CITIES:-}" ] || [ $# -gt 0 ]; then manual=1; fi
 DONE="data/state/nightly-$DT.done"
-if [ "$manual" -eq 0 ]; then
-    if [ -e "$DONE" ]; then
-        # Same exit code as the run itself, so a bad night stays red.
-        code="$(cat "$DONE")"
+CATCHUP="data/state/nightly-$DT.catchup"
+DRUGS="data/state/drugs-$DT.done"
+catchup=0
+if [ "$manual" -eq 0 ] && [ -e "$DONE" ]; then
+    # Same exit code as the run itself, so a bad night stays red.
+    code="$(cat "$DONE")"
+    if [ "$code" = 2 ] || [ -e "$CATCHUP" ] || [ ! -e "$DRUGS" ] ||
+            [ "$(cat "$DRUGS")" = 2 ]; then
         echo "nightly: dt=$DT already finished (exit code $code), nothing to do"
         exit "${code:-0}"
     fi
-    if [ "$(kz +%-H)" -lt 3 ]; then
-        echo "nightly: before 03:00, the timer will start tonight's run"
+    catchup=1
+    manual=1  # from here on: no .done, no night report, no retry count
+    ATTEMPTS="data/state/nightly-$DT.catchup-attempts"
+    attempt=$(( $(cat "$ATTEMPTS" 2>/dev/null || echo 0) + 1 ))
+    if [ "$attempt" -gt 5 ]; then
+        echo "nightly: catch-up of dt=$DT still unfinished after 5 attempts, giving up"
+        echo 1 > "$CATCHUP"
         exit 0
     fi
+    echo "$attempt" > "$ATTEMPTS"
+    CITIES="$(py iteka.cities --catch-up --dt "$DT")"
+    if [ -z "$CITIES" ]; then
+        echo "nightly: dt=$DT finished, no city is overdue"
+        echo 0 > "$CATCHUP"
+        exit 0
+    fi
+    echo "nightly: catch-up attempt $attempt"
+fi
+if [ "$manual" -eq 0 ]; then
     MAX_ATTEMPTS=10
     ATTEMPTS="data/state/nightly-$DT.attempts"
     attempt=$(( $(cat "$ATTEMPTS" 2>/dev/null || echo 0) + 1 ))
@@ -110,11 +137,10 @@ finish() {  # $1 = exit code; after this, nothing restarts tonight's run
 worst=0
 unfinished=0  # 1 = something died or failed that a retry can fix
 for city in $CITIES; do
-    # A run resumed late in the day must not eat into the next one. Cities left
-    # out here are picked up by Sunday's catch-up night.
-    if [ "$(kz +%F)" != "$DT" ]; then
-        echo "nightly: past midnight, skipping $city and the cities after it"
-        [ "$worst" -lt 1 ] && worst=1
+    # The catch-up gives way to the next crawl day; the night's own cities
+    # always run to the end, however late.
+    if [ "$catchup" -eq 1 ] && [ "$(day_now)" != "$DT" ]; then
+        echo "nightly: crawl day $DT is over, $city and the rest wait for the next catch-up"
         break
     fi
 
@@ -147,7 +173,8 @@ for city in $CITIES; do
     elif [ "$crawl" -eq 3 ]; then
         echo "nightly: the site isn't answering, will retry in about an hour"
         unfinished=1
-    elif [ "$manual" -eq 0 ] && [ ! -e "data/raw/dt=$DT/city=$city/crawl.json" ]; then
+    elif { [ "$manual" -eq 0 ] || [ "$catchup" -eq 1 ]; } &&
+            [ ! -e "data/raw/dt=$DT/city=$city/crawl.json" ]; then
         # crawl.json is written when a crawl reaches the end, gaps or not.
         echo "nightly: $city crawl did not reach the end, will retry"
         unfinished=1
@@ -184,6 +211,17 @@ for city in $CITIES; do
         break
     fi
 done
+
+if [ "$catchup" -eq 1 ]; then
+    if [ "$worst" -ne 2 ] && [ "$unfinished" -eq 1 ]; then
+        echo "nightly: catch-up of dt=$DT not finished, the timer will try again"
+    else
+        echo "$worst" > "$CATCHUP"
+    fi
+    # A day that ended mid-list leaves the rest overdue: tomorrow's catch-up.
+    py iteka.notify send "iteka $DT catch-up: $CITIES, exit code $worst"
+    exit "$worst"
+fi
 
 if [ "$worst" -ne 2 ] && [ "$unfinished" -eq 1 ]; then
     echo "nightly: dt=$DT not finished, the timer will try again in about an hour"

@@ -5,6 +5,14 @@ four per night from Monday to Saturday. Sunday is the catch-up night: it crawls
 the cities that missed their turn that week (for example because the VM was
 down), and only Astana if nothing was missed.
 
+Every other night has a catch-up too (`--catch-up`): after the night's cities
+and the drug pages, nightly.sh crawls the cities that are overdue, so a
+power cut costs a city a day or two, not a wait until Sunday.
+
+A crawl day runs from 03:00 to 03:00 Kazakhstan time (`crawl_day`), not from
+midnight: a night that runs late still belongs to the day it started, and a
+retry at 01:00 finishes that day instead of starting the next one.
+
 Why a rotation and not every city every night: at our polite pace (one
 request at a time, about 4 s apart) Astana alone takes about 2h45m, so all 25
 cities would take about 60 hours a night. Parallel requests are out: that is
@@ -20,6 +28,7 @@ The list matches the site's `citySelector(...)` (25 cities on 2026-12-09).
 
 Run:  uv run python -m iteka.cities            (tonight's cities, KZ date)
       uv run python -m iteka.cities --dt 2026-12-20
+      uv run python -m iteka.cities --catch-up    (overdue cities, after the drugs)
 """
 
 import argparse
@@ -53,6 +62,12 @@ WEEKLY = {
 
 
 CATCH_UP_DAY = 7
+DAY_STARTS_AT = 3  # hour, Kazakhstan time; nightly.sh and drugs.sh use the same
+
+
+def crawl_day(now: datetime) -> date:
+    """The crawl day a Kazakhstan time belongs to: before 03:00 it is yesterday."""
+    return (now - timedelta(hours=DAY_STARTS_AT)).date()
 
 
 def missed_cities(day: date, data_dir: Path) -> list[str]:
@@ -77,16 +92,30 @@ def cities_for(day: date, data_dir: Path) -> list[str]:
     return DAILY + WEEKLY[day.isoweekday()]
 
 
+def catch_up(day: date, data_dir: Path) -> list[str]:
+    """Overdue cities to crawl after the night's cities and the drug pages.
+
+    Overdue = no finished crawl in the 6 days before `day` (as on Sunday), and
+    not one of the night's own cities. A city finished in today's catch-up
+    stays listed, so a resumed catch-up uploads it too (nothing is fetched
+    again).
+    """
+    tonight = set(cities_for(day, data_dir))
+    return [c for c in missed_cities(day, data_dir) if c not in tonight]
+
+
 def main() -> None:
     from iteka.config import load_settings
     from iteka.snapshot import KZ_TZ  # same "today" as the crawler
 
     ap = argparse.ArgumentParser(description="Print tonight's cities, space-separated")
     ap.add_argument("--dt", type=date.fromisoformat,
-                    help="date (YYYY-MM-DD); default: today in Kazakhstan")
+                    help="date (YYYY-MM-DD); default: today's crawl day in Kazakhstan")
+    ap.add_argument("--catch-up", action="store_true", help="overdue cities instead")
     args = ap.parse_args()
-    day = args.dt or datetime.now(KZ_TZ).date()
-    print(" ".join(cities_for(day, load_settings().data_dir)))
+    day = args.dt or crawl_day(datetime.now(KZ_TZ))
+    pick = catch_up if args.catch_up else cities_for
+    print(" ".join(pick(day, load_settings().data_dir)))
 
 
 if __name__ == "__main__":

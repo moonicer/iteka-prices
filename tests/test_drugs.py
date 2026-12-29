@@ -1,6 +1,16 @@
+from datetime import date, datetime, time
+
 from iteka.config import Settings
-from iteka.drugs import MEDICINE, build_queue, crawl, drug_url, last_page, last_visits
-from iteka.snapshot import Snapshot
+from iteka.drugs import (
+    MEDICINE,
+    build_queue,
+    crawl,
+    drug_url,
+    last_page,
+    last_visits,
+    stop_time,
+)
+from iteka.snapshot import KZ_TZ, Snapshot
 
 DT = "2026-12-15"
 
@@ -89,3 +99,9 @@ def test_basket_drugs_get_every_page(tmp_path):
 def test_visits_before_today_ignore_today(tmp_path):
     run(tmp_path, {"a": 1}, ["a"])
     assert last_visits(tmp_path, "astana", before=DT) == {}
+
+
+def test_drug_run_stops_before_the_next_crawl_day():
+    day = date(2026, 12, 29)
+    assert stop_time(day, time(2, 45)) == datetime(2026, 12, 30, 2, 45, tzinfo=KZ_TZ)
+    assert stop_time(day, time(23, 30)) == datetime(2026, 12, 29, 23, 30, tzinfo=KZ_TZ)

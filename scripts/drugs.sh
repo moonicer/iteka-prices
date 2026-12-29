@@ -20,8 +20,10 @@ mkdir -p data/state
 exec 9>data/state/nightly.lock
 flock -n 9 || { echo "drugs: another crawl is running"; exit 0; }
 
+# Crawl day, as in nightly.sh: before 03:00 it is still yesterday, so a night
+# that ends after midnight still gets its drug pages.
 kz() { TZ=Asia/Almaty date "$@"; }
-DT="$(kz +%F)"
+DT="$(kz -d "3 hours ago" +%F)"
 export ITEKA_DT="$DT" ITEKA_CITY=astana
 DONE="data/state/drugs-$DT.done"
 NIGHT="data/state/nightly-$DT.done"
