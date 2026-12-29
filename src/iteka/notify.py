@@ -1,12 +1,17 @@
 """Telegram alerts: how the night went, and a warning when there was no night.
 
 Two senders, because a machine that is off cannot say so:
-1. The VM sends a summary after every nightly run (`night`) and writes the date
-   into the bot's public "short description", as a heartbeat.
-2. GitHub Actions (.github/workflows/heartbeat.yml) reads that heartbeat once a
-   day (`check`) and sends a warning if the last run that should be done is
-   not (today's after 15:00 Kazakhstan time, yesterday's before). It runs
-   outside the VM, and cannot reach the VM: the bot is the meeting point.
+1. The VM sends a summary after every nightly run (`night`), and every 15
+   minutes writes "Last finished run: ... Alive: <time>" into the bot's public
+   "short description", as a heartbeat (iteka/health.py).
+2. GitHub Actions (.github/workflows/heartbeat.yml) reads that heartbeat every
+   30 minutes (`check`). It warns when the VM has been silent for 45 minutes
+   (power or internet at the VM: someone has to look), and when the last run
+   that should be done is not (today's after 15:00 Kazakhstan time,
+   yesterday's before). It runs outside the VM, and cannot reach the VM: the
+   bot is the meeting point. What it already warned about it keeps in the
+   bot's long description, so a silent VM is reported every 6 hours, not
+   every 30 minutes.
 
 An alert problem never fails the crawl: `night` logs the error and exits 0.
 
@@ -36,12 +41,20 @@ log = logging.getLogger("iteka.notify")
 ENV_FILE = Path("telegram.env")
 KZ_TZ = timezone(timedelta(hours=5))
 HEARTBEAT = re.compile(r"Last finished run: (\d{4}-\d\d-\d\d)")
+ALIVE = re.compile(r"Alive: (\d{4}-\d\d-\d\d \d\d:\d\d)")
+SILENT_AFTER = timedelta(minutes=45)  # the VM beats every 15
+REMIND_EVERY = timedelta(hours=6)
+WATCH_STATE = re.compile(r"watcher: (\{.*\})")
 RESULT = {0: "✅ finished", 1: "⚠️ finished with problems", 2: "⛔ stopped: the site blocked us",
           3: "⏳ the site isn't answering (not a block), trying again every hour"}
 
 
 class TelegramError(Exception):
     """Safe to log: never contains the token."""
+
+
+class TelegramUnreachable(TelegramError):
+    """No answer at all: no internet here, or Telegram is down."""
 
 
 def call(token: str, method: str, transport: httpx.BaseTransport | None = None, **params):
@@ -53,7 +66,7 @@ def call(token: str, method: str, transport: httpx.BaseTransport | None = None, 
         data = reply.json()
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
         # `from None`: the original error text can contain the URL.
-        raise TelegramError(f"{method}: {type(e).__name__}") from None
+        raise TelegramUnreachable(f"{method}: {type(e).__name__}") from None
     if not data.get("ok"):
         raise TelegramError(f"{method}: {data.get('description', 'unknown error')}")
     return data["result"]
@@ -92,6 +105,16 @@ def night_text(data_dir: Path, dt: str, code: int | None, attempt: int) -> str:
     return "\n".join(lines)
 
 
+def heartbeat_text(data_dir: Path, now: datetime) -> str:
+    """The bot's short description: the newest finished run, and "alive"."""
+    done = sorted((data_dir / "state").glob("nightly-*.done"))
+    last = ""
+    if done:
+        dt = done[-1].name.removeprefix("nightly-").removesuffix(".done")
+        last = f"Last finished run: {dt} (exit code {done[-1].read_text().strip()}). "
+    return f"{last}Alive: {now:%Y-%m-%d %H:%M}"
+
+
 # By this hour (Kazakhstan) the night's run should be finished: it starts at
 # 03:00 and usually ends before noon, even after a retry or two.
 READY_HOUR = 15
@@ -111,6 +134,39 @@ def check_text(description: str, now: datetime) -> str | None:
         return None
     return (f"🔴 iteka: the run of {due} has not finished. Last finished: {found[1]}.\n"
             "The VM may be off, or the run is very late.")
+
+
+def watch(description: str, state: dict, now: datetime) -> tuple[str | None, dict]:
+    """What the outside watcher should send, and its new state.
+
+    `state` remembers what was already sent: {"silent": <alive time>,
+    "silent_sent": <iso>, "late": <due date>}.
+    """
+    state = dict(state)
+    alive = ALIVE.search(description)
+    if alive:
+        seen = datetime.fromisoformat(alive[1]).replace(tzinfo=KZ_TZ)
+        if now - seen >= SILENT_AFTER:
+            sent = state.get("silent_sent")
+            if state.get("silent") == alive[1] and sent and (
+                    now - datetime.fromisoformat(sent) < REMIND_EVERY):
+                return None, state
+            state.update(silent=alive[1], silent_sent=now.isoformat(timespec="minutes"))
+            hours = (now - seen).total_seconds() / 3600
+            return (f"🔌 iteka VM silent since {seen:%d %b %H:%M} ({hours:.0f} h): "
+                    "no heartbeat.\nMost likely power or internet where the VM is.\n"
+                    "Needs: 🧑‍🔧 someone at the VM: is it on? is the internet up?\n"
+                    "When it is back it will say what happened."), state
+        state.pop("silent", None)
+        state.pop("silent_sent", None)
+    late = check_text(description, now)
+    if late:
+        due = re.search(r"run of (\S+)", late)[1]
+        if state.get("late") == due:
+            return None, state
+        state["late"] = due
+        return late + "\nNeeds: 💻 remote: look at `journalctl -u iteka-nightly`.", state
+    return None, state
 
 
 def find_token(typed: str) -> str | None:
@@ -178,15 +234,21 @@ def main() -> None:
             call(token, "sendMessage", chat_id=chat, text=args.text)
         elif args.cmd == "check":
             description = call(token, "getMyShortDescription")["short_description"]
-            text = check_text(description, datetime.now(KZ_TZ))
             log.info("heartbeat: %s", description or "none yet")
+            saved = WATCH_STATE.search(call(token, "getMyDescription")["description"])
+            state = json.loads(saved[1]) if saved else {}
+            text, new_state = watch(description, state, datetime.now(KZ_TZ))
             if text:
                 call(token, "sendMessage", chat_id=chat, text=text)
+            if new_state != state:  # after sending: a lost message is sent again
+                call(token, "setMyDescription", description=(
+                    "Alerts for the iteka-prices scraper. "
+                    f"watcher: {json.dumps(new_state)}"))
         elif args.cmd == "night":
             data_dir = Path(os.environ.get("ITEKA_DATA_DIR", "data"))
             if args.code is not None:  # first: the more important of the two
                 call(token, "setMyShortDescription",
-                     short_description=f"Last finished run: {args.dt} (exit code {args.code})")
+                     short_description=heartbeat_text(data_dir, datetime.now(KZ_TZ)))
             call(token, "sendMessage", chat_id=chat,
                  text=night_text(data_dir, args.dt, args.code, args.attempt))
     except TelegramError as e:

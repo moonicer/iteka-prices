@@ -1,0 +1,19 @@
+# Once per boot: tell Telegram the VM is back, why it went down, and which days
+# were lost (see iteka/health.py). Install: see iteka-health.service.
+
+[Unit]
+Description=iteka-prices report after a restart
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/iteka-prices
+Environment=HOME=/home/ubuntu
+ExecStart=/home/ubuntu/.local/bin/uv run --no-dev python -m iteka.health boot
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

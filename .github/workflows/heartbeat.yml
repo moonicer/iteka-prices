@@ -1,4 +1,4 @@
-# Dead man's switch: warns on Telegram if the VM has not finished today's crawl.
+# Dead man's switch: warns on Telegram if the VM goes silent or misses a run.
 # Runs on GitHub because a VM that is off cannot send a message.
 # Needs two repository secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
 # GitHub pauses schedules in public repos after 60 days without a commit.
@@ -6,8 +6,12 @@ name: heartbeat
 
 on:
   schedule:
-    - cron: "0 13 * * *" # 18:00 in Kazakhstan (GitHub may start it late)
+    # Every 30 min: warn when the VM has been silent for 45 min (iteka/notify.py).
+    # GitHub often starts it 5-60 min late, and drops some runs when busy.
+    - cron: "*/30 * * * *"
   workflow_dispatch: # the "Run workflow" button, for testing
+
+concurrency: heartbeat  # never two at once: they share the saved state
 
 permissions:
   contents: read

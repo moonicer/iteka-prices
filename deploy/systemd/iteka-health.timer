@@ -1,0 +1,12 @@
+# Every 15 minutes: the outside watcher (GitHub Actions) warns after 45 min
+# without a heartbeat.
+
+[Unit]
+Description=Run the iteka-prices VM health check every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
