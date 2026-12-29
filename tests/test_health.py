@@ -88,3 +88,8 @@ def test_watcher_reports_a_missing_run_once():
     text, state = watch(beat, {}, kz(29, 18, 20))
     assert "run of 2026-12-29 has not finished" in text
     assert watch(beat, state, kz(29, 18, 50))[0] is None
+
+
+def test_a_late_run_that_is_still_crawling_is_no_alarm():
+    beat = "Last finished run: 2026-12-28 (exit code 0). Alive: 2026-12-29 18:15, crawling"
+    assert watch(beat, {}, kz(29, 18, 20)) == (None, {})

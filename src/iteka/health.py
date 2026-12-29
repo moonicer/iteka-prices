@@ -124,7 +124,7 @@ def crawler_silent_for(now: datetime) -> timedelta | None:
     return now - datetime.fromtimestamp(micros / 1e6, KZ_TZ)
 
 
-def current_problems(now: datetime) -> dict[str, Problem]:
+def current_problems(now: datetime, silent: timedelta | None) -> dict[str, Problem]:
     found = {}
     if not tailscale_ok():
         found["tailscale"] = Problem(
@@ -140,7 +140,6 @@ def current_problems(now: datetime) -> dict[str, Problem]:
             f"the disk is {pct}% full.",
             "not urgent: `uv run python -m iteka.storage prune --keep-days 3`, or a bigger disk",
             REMOTE)
-    silent = crawler_silent_for(now)
     if silent is not None and silent >= STUCK_AFTER:
         found["stuck"] = Problem(
             f"a crawler is running but has logged nothing for {silent.total_seconds() / 3600:.0f} h.",
@@ -232,14 +231,16 @@ def check(data_dir: Path) -> None:
     path = data_dir / "state" / "health.json"
     state = load_state(path)
     now = datetime.now(KZ_TZ)
-    found = current_problems(now)
+    silent = crawler_silent_for(now)  # None: no crawler running
+    found = current_problems(now, silent)
     state.setdefault("outbox", []).extend(changes(state.get("problems", {}), found))
     state["problems"] = {k: p.what for k, p in found.items()}
     creds = credentials()
     try:
         if creds:
             token, chat = creds
-            call(token, "setMyShortDescription", short_description=heartbeat_text(data_dir, now))
+            call(token, "setMyShortDescription", short_description=heartbeat_text(
+                data_dir, now, crawling=silent is not None))
             if since := state.pop("offline_since", None):
                 gone = now - datetime.fromisoformat(since)
                 if gone >= OFFLINE_WORTH_TELLING:

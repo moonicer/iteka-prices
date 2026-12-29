@@ -105,14 +105,15 @@ def night_text(data_dir: Path, dt: str, code: int | None, attempt: int) -> str:
     return "\n".join(lines)
 
 
-def heartbeat_text(data_dir: Path, now: datetime) -> str:
-    """The bot's short description: the newest finished run, and "alive"."""
+def heartbeat_text(data_dir: Path, now: datetime, crawling: bool = False) -> str:
+    """The bot's short description: the newest finished run, "alive", and
+    whether a crawl is running right now (then a late run is not an alarm)."""
     done = sorted((data_dir / "state").glob("nightly-*.done"))
     last = ""
     if done:
         dt = done[-1].name.removeprefix("nightly-").removesuffix(".done")
         last = f"Last finished run: {dt} (exit code {done[-1].read_text().strip()}). "
-    return f"{last}Alive: {now:%Y-%m-%d %H:%M}"
+    return f"{last}Alive: {now:%Y-%m-%d %H:%M}" + (", crawling" if crawling else "")
 
 
 # By this hour (Kazakhstan) the night's run should be finished: it starts at
@@ -159,7 +160,8 @@ def watch(description: str, state: dict, now: datetime) -> tuple[str | None, dic
                     "When it is back it will say what happened."), state
         state.pop("silent", None)
         state.pop("silent_sent", None)
-    late = check_text(description, now)
+    # Late but still crawling: the VM's own stuck check covers a hang.
+    late = None if "crawling" in description else check_text(description, now)
     if late:
         due = re.search(r"run of (\S+)", late)[1]
         if state.get("late") == due:
