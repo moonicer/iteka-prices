@@ -147,6 +147,19 @@ def current_problems(now: datetime, silent: timedelta | None) -> dict[str, Probl
     return found
 
 
+def confirm(known: dict[str, str], suspects: list[str], found: dict[str, Problem]
+            ) -> tuple[dict[str, Problem], list[str]]:
+    """Problems seen in two checks in a row, and the ones seen only now.
+
+    One sighting is not enough: right after a boot Tailscale needs ~12 s to
+    connect, and the first check ran in that gap (2026-12-30: a "Tailscale is
+    down" alarm, then "fixed" 3 minutes later). A real problem is reported one
+    check (15 min) later; one that is already known stays known.
+    """
+    confirmed = {k: p for k, p in found.items() if k in known or k in suspects}
+    return confirmed, [k for k in found if k not in confirmed]
+
+
 def changes(before: dict[str, str], now_found: dict[str, Problem]) -> list[str]:
     """Messages for problems that started or ended. `before`: key -> what."""
     texts = [problem_text(p) for k, p in now_found.items() if k not in before]
@@ -232,7 +245,8 @@ def check(data_dir: Path) -> None:
     state = load_state(path)
     now = datetime.now(KZ_TZ)
     silent = crawler_silent_for(now)  # None: no crawler running
-    found = current_problems(now, silent)
+    found, state["suspects"] = confirm(state.get("problems", {}), state.get("suspects", []),
+                                       current_problems(now, silent))
     state.setdefault("outbox", []).extend(changes(state.get("problems", {}), found))
     state["problems"] = {k: p.what for k, p in found.items()}
     creds = credentials()
@@ -255,7 +269,8 @@ def check(data_dir: Path) -> None:
     except TelegramError as e:
         log.error("Telegram: %s", e)
     save_state(path, state)
-    log.info("problems: %s", ", ".join(state["problems"]) or "none")
+    log.info("problems: %s; seen once: %s", ", ".join(state["problems"]) or "none",
+             ", ".join(state["suspects"]) or "none")
 
 
 def boot(data_dir: Path) -> None:

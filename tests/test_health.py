@@ -4,6 +4,7 @@ from iteka.health import (
     Problem,
     boot_text,
     changes,
+    confirm,
     how_it_stopped,
     journal_time,
     lost_days,
@@ -93,3 +94,17 @@ def test_watcher_reports_a_missing_run_once():
 def test_a_late_run_that_is_still_crawling_is_no_alarm():
     beat = "Last finished run: 2026-12-28 (exit code 0). Alive: 2026-12-29 18:15, crawling"
     assert watch(beat, {}, kz(29, 18, 20)) == (None, {})
+
+
+def test_a_problem_seen_once_is_not_reported():
+    ts = Problem("Tailscale is down.", "tailscale up", "someone")
+    # Check 1, at boot, before Tailscale connected: only a suspect.
+    found, suspects = confirm({}, [], {"tailscale": ts})
+    assert found == {} and suspects == ["tailscale"]
+    # Check 2, 3 minutes later: connected. Nothing was ever sent.
+    found, suspects = confirm({}, suspects, {})
+    assert found == {} and suspects == [] and changes({}, found) == []
+    # A real outage: seen twice, reported once, and known from then on.
+    found, suspects = confirm({}, ["tailscale"], {"tailscale": ts})
+    assert found == {"tailscale": ts} and suspects == []
+    assert confirm({"tailscale": ts.what}, [], {"tailscale": ts})[0] == {"tailscale": ts}
